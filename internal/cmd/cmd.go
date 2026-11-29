@@ -248,7 +248,8 @@ func beforeServeHook(r *ghttp.Request) {
 	}
 
 	// IP黑名单拦截所有请求
-	if config.Cfg.IpBlacklist != nil && util.IsIpBlacklisted(util.GetClientIp(r), config.Cfg.IpBlacklist.Ips) {
+	// 配置重新加载时会整体替换, 先取出再判断, 避免两次读取之间被替换为空
+	if ipBlacklist := config.Cfg.IpBlacklist; ipBlacklist != nil && util.IsIpBlacklisted(util.GetClientIp(r), ipBlacklist.Ips) {
 		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIp: %s, URI: %s", util.GetClientIp(r), r.RequestURI)
 		err := errors.Error(r.GetCtx(), errors.ERR_FORBIDDEN)
 		r.Response.Header().Set("Content-Type", "application/json")

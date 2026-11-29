@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"sync/atomic"
 )
@@ -199,17 +200,18 @@ func IsIpBlacklisted(clientIp string, values []string) bool {
 	return matchIpRules(clientIp, getIpBlacklistRules(values)) && !IsLocalIp(clientIp)
 }
 
-// 获取已解析的规则, 配置重新加载后列表为新的切片, 据此判断是否需要重新解析
+// 获取已解析的规则, 列表内容未变化时使用缓存, 变化后重新解析
 func getIpBlacklistRules(values []string) []*ipRule {
 
-	if cache := ipBlacklistCache.Load(); cache != nil && len(cache.values) == len(values) && &cache.values[0] == &values[0] {
+	if cache := ipBlacklistCache.Load(); cache != nil && slices.Equal(cache.values, values) {
 		return cache.rules
 	}
 
 	rules := parseIpRules(values)
 
+	// 复制一份保存, 避免原切片被原地修改后缓存内容随之变化而无法识别
 	ipBlacklistCache.Store(&ipBlacklist{
-		values: values,
+		values: slices.Clone(values),
 		rules:  rules,
 	})
 
