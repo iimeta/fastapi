@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"runtime"
-	"slices"
 	"strings"
 
 	"github.com/gogf/gf/v2/encoding/gjson"
@@ -247,11 +246,20 @@ func beforeServeHook(r *ghttp.Request) {
 		r.Response.WriteStatus(http.StatusBadRequest)
 		r.ExitAll()
 	}
+
+	// IP黑名单拦截所有请求
+	if config.Cfg.IpBlacklist != nil && util.IsIpBlacklisted(util.GetClientIp(r), config.Cfg.IpBlacklist.Ips) {
+		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIp: %s, URI: %s", util.GetClientIp(r), r.RequestURI)
+		err := errors.Error(r.GetCtx(), errors.ERR_FORBIDDEN)
+		r.Response.Header().Set("Content-Type", "application/json")
+		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
+		r.ExitAll()
+	}
 }
 
 func middleware(r *ghttp.Request) {
 
-	if config.Cfg.ServiceUnavailable.Open && !slices.Contains(config.Cfg.ServiceUnavailable.IpWhitelist, util.GetClientIp(r)) {
+	if config.Cfg.ServiceUnavailable.Open && !util.IpListContains(util.GetClientIp(r), config.Cfg.ServiceUnavailable.IpWhitelist) {
 		err := errors.Error(r.GetCtx(), errors.ERR_SERVICE_UNAVAILABLE)
 		r.Response.Header().Set("Content-Type", "application/json")
 		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))

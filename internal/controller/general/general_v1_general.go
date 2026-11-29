@@ -27,7 +27,7 @@ func (c *ControllerV1) General(ctx context.Context, req *v1.GeneralReq) (res *v1
 		return
 	}
 
-	if !config.Cfg.GeneralApi.Open || (len(config.Cfg.GeneralApi.IpWhitelist) > 0 && !slices.Contains(config.Cfg.GeneralApi.IpWhitelist, util.GetClientIp(r))) {
+	if !config.Cfg.GeneralApi.Open || (util.HasIpList(config.Cfg.GeneralApi.IpWhitelist) && !util.IpListContains(util.GetClientIp(r), config.Cfg.GeneralApi.IpWhitelist)) {
 		return nil, errors.ERR_NOT_FOUND
 	}
 

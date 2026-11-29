@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/gogf/gf/v2/encoding/gjson"
@@ -236,87 +235,13 @@ func checkIp(clientIp string, ipWhitelist, ipBlacklist []string) error {
 		return nil
 	}
 
-	if (len(ipBlacklist) > 0 && ipBlacklist[0] != "") || len(ipBlacklist) > 1 {
-
-		for _, blacklist := range ipBlacklist {
-
-			if blacklist == "" {
-				continue
-			}
-
-			if blacklist == clientIp {
-				return errors.ERR_FORBIDDEN
-			}
-
-			if gstr.Contains(blacklist, "/") {
-
-				_, ipNet, err := net.ParseCIDR(blacklist)
-				if err != nil {
-					return err
-				}
-
-				if ipNet.Contains(net.ParseIP(clientIp)) {
-					return errors.ERR_FORBIDDEN
-				}
-			}
-
-			if gstr.Contains(blacklist, "-") {
-
-				ipRange := gstr.Split(blacklist, "-")
-
-				ipStart := net.ParseIP(ipRange[0])
-				ipEnd := net.ParseIP(ipRange[1])
-				ip := net.ParseIP(clientIp)
-
-				if bytes.Compare(ip, ipStart) >= 0 && bytes.Compare(ip, ipEnd) <= 0 {
-					return errors.ERR_FORBIDDEN
-				}
-			}
-		}
+	// 格式不正确的规则忽略, 不影响其它规则的判断
+	if util.IpListContains(clientIp, ipBlacklist) {
+		return errors.ERR_FORBIDDEN
 	}
 
-	if (len(ipWhitelist) > 0 && ipWhitelist[0] != "") || len(ipWhitelist) > 1 {
-
-		if slices.Contains(ipWhitelist, "0.0.0.0") {
-			return nil
-		}
-
-		for _, whitelist := range ipWhitelist {
-
-			if whitelist == "" {
-				continue
-			}
-
-			if whitelist == clientIp {
-				return nil
-			}
-
-			if gstr.Contains(whitelist, "/") {
-
-				_, ipNet, err := net.ParseCIDR(whitelist)
-				if err != nil {
-					return err
-				}
-
-				if ipNet.Contains(net.ParseIP(clientIp)) {
-					return nil
-				}
-			}
-
-			if gstr.Contains(whitelist, "-") {
-
-				ipRange := gstr.Split(whitelist, "-")
-
-				ipStart := net.ParseIP(ipRange[0])
-				ipEnd := net.ParseIP(ipRange[1])
-				ip := net.ParseIP(clientIp)
-
-				if bytes.Compare(ip, ipStart) >= 0 && bytes.Compare(ip, ipEnd) <= 0 {
-					return nil
-				}
-			}
-		}
-
+	// 白名单已配置时, 仅允许白名单中的IP, 规则均无效时同样拒绝, 避免误配置后放开所有IP
+	if util.HasIpList(ipWhitelist) && !util.IsIpWhitelisted(clientIp, ipWhitelist) {
 		return errors.NewError(403, "fastapi_error", fmt.Sprintf("IP: %s Forbidden.", clientIp), "fastapi_error", nil)
 	}
 
