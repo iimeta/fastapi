@@ -86,6 +86,8 @@ func (s *sLog) Text(ctx context.Context, textLog model.LogText, retry ...int) {
 		Rid:          service.Session().GetRid(ctx),
 	}
 
+	text.RequestIdValues = requestIdValues(text.RequestIds)
+
 	if textLog.CompletionsReq.EnableThinking != nil {
 		if *textLog.CompletionsReq.EnableThinking {
 			text.Mode = "thinking"
@@ -495,6 +497,8 @@ func (s *sLog) Image(ctx context.Context, imageLog model.LogImage, retry ...int)
 		ExpiresAt:      imageLog.ImageExpiresAt,
 	}
 
+	image.RequestIdValues = requestIdValues(image.RequestIds)
+
 	if image.Size == "" && (imageLog.ImageReq.Quality != "" || imageLog.ImageReq.AspectRatio != "") {
 		image.Size = fmt.Sprintf("%s %s", imageLog.ImageReq.Quality, imageLog.ImageReq.AspectRatio)
 	}
@@ -671,6 +675,8 @@ func (s *sLog) Audio(ctx context.Context, audioLog model.LogAudio, retry ...int)
 		Rid:          service.Session().GetRid(ctx),
 	}
 
+	audio.RequestIdValues = requestIdValues(audio.RequestIds)
+
 	if audioLog.ReqModel != nil {
 		audio.ProviderId = audioLog.ReqModel.ProviderId
 		if provider, err := service.Provider().GetCache(ctx, audioLog.ReqModel.ProviderId); err != nil {
@@ -824,6 +830,8 @@ func (s *sLog) Video(ctx context.Context, videoLog model.LogVideo, retry ...int)
 		MsgId:        videoLog.VideoRes.MsgId,
 		Rid:          service.Session().GetRid(ctx),
 	}
+
+	video.RequestIdValues = requestIdValues(video.RequestIds)
 
 	if videoLog.ReqModel != nil {
 		video.ProviderId = videoLog.ReqModel.ProviderId
@@ -979,6 +987,8 @@ func (s *sLog) File(ctx context.Context, fileLog model.LogFile, retry ...int) {
 		Rid:          service.Session().GetRid(ctx),
 	}
 
+	file.RequestIdValues = requestIdValues(file.RequestIds)
+
 	if fileLog.ReqModel != nil {
 		file.ProviderId = fileLog.ReqModel.ProviderId
 		if provider, err := service.Provider().GetCache(ctx, fileLog.ReqModel.ProviderId); err != nil {
@@ -1132,6 +1142,8 @@ func (s *sLog) Batch(ctx context.Context, batchLog model.LogBatch, retry ...int)
 		MsgId:        batchLog.BatchRes.MsgId,
 		Rid:          service.Session().GetRid(ctx),
 	}
+
+	batch.RequestIdValues = requestIdValues(batch.RequestIds)
 
 	if batchLog.ReqModel != nil {
 		batch.ProviderId = batchLog.ReqModel.ProviderId
@@ -1289,6 +1301,8 @@ func (s *sLog) General(ctx context.Context, generalLog model.LogGeneral, retry .
 		MsgId:        generalLog.GeneralRes.MsgId,
 		Rid:          service.Session().GetRid(ctx),
 	}
+
+	general.RequestIdValues = requestIdValues(general.RequestIds)
 
 	if generalLog.ReqModel != nil {
 		general.ProviderId = generalLog.ReqModel.ProviderId
@@ -1469,4 +1483,28 @@ func requestIds(ctx context.Context, ids map[string]string) map[string]string {
 	}
 
 	return service.Session().GetUpstreamRequestIds(ctx)
+}
+
+// 提取上游请求ID的值(去重), 单独存成数组字段建索引, 用于日志搜索.
+// RequestIds 的 key 是不固定的响应头名, 无法直接按值建索引.
+func requestIdValues(ids map[string]string) []string {
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	values := make([]string, 0, len(ids))
+	for _, value := range ids {
+		for _, v := range strings.Split(value, ",") {
+			if v = strings.TrimSpace(v); v != "" && !slices.Contains(values, v) {
+				values = append(values, v)
+			}
+		}
+	}
+
+	if len(values) == 0 {
+		return nil
+	}
+
+	return values
 }
