@@ -37,8 +37,8 @@ github.com/gogf/gf/contrib/nosql/redis/v2 v2.10.6 h1:zBYuOzXBZrsbSIh/2piSHPTwpNx
 github.com/gogf/gf/contrib/nosql/redis/v2 v2.10.6/go.mod h1:Mn0LPFJQIgYPjXlFitDrMvQ65MFMME5d4UVaoBgpgFk=
 github.com/gogf/gf/v2 v2.10.6 h1:rYHq+6bj+IFr0AYc+Q5qKyqoEj7rQe3KEOwnzyurm5E=
 github.com/gogf/gf/v2 v2.10.6/go.mod h1:wjrXGhAw4DeffBBjJhbYsTFnHY3NfqqekWJ9GfJWlvE=
-github.com/golang-jwt/jwt/v5 v5.3.1 h1:kYf81DTWFe7t+1VvL7eS+jKFVWaUnK9cB1qbwn63YCY=
-github.com/golang-jwt/jwt/v5 v5.3.1/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
+github.com/golang-jwt/jwt/v5 v5.4.0 h1:jJN4zDEjOuLrf58D7fEGYMrWDiGczMt+IavHmCc8lvM=
+github.com/golang-jwt/jwt/v5 v5.4.0/go.mod h1:fxCRLWMO43lRc8nhHWY6LGqRcf+1gQWArsqaEUEa5bE=
 github.com/golang/glog v0.0.0-20160126235308-23def4e6c14b/go.mod h1:SBH7ygxi8pfUlaOkMMuAQtPIUF8ecWP5IEl/CR7VP2Q=
 github.com/golang/mock v1.1.1/go.mod h1:oTYuIxOrZwtPieC+H1uAHpcLFnEyAGVDL/k47Jfbm0A=
 github.com/golang/protobuf v1.2.0/go.mod h1:6lQm79b+lXiMfvg/cZm0SGofjICqVBUtrP5yJMmIC1U=
