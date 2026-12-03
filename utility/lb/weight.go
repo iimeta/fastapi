@@ -58,15 +58,6 @@ func FilterModelAgents(modelAgents []*model.ModelAgent, errorModelAgentIds []str
 	return filtered, false
 }
 
-// 过滤本次请求已失败的模型代理后按权重挑选.
-// reset 为 true 表示候选已全部失败, 调用方应清空本次请求的失败记录.
-func PickModelAgentFrom(modelAgents []*model.ModelAgent, errorModelAgentIds []string) (selected *model.ModelAgent, reset bool) {
-
-	candidates, reset := FilterModelAgents(modelAgents, errorModelAgentIds)
-
-	return NewModelAgentWeight(candidates).PickModelAgent(), reset
-}
-
 func (w *Weight) PickModelAgent() *model.ModelAgent {
 
 	if len(w.ModelAgents) == 0 {
