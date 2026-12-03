@@ -212,6 +212,13 @@ func (s *sSession) RecordErrorModelAgent(ctx context.Context, id string) {
 	}
 }
 
+// 清空会话中的错误模型代理Ids
+func (s *sSession) ClearErrorModelAgents(ctx context.Context) {
+	if r := g.RequestFromCtx(ctx); r != nil {
+		r.SetCtxVar(consts.SESSION_ERROR_MODEL_AGENTS, []string{})
+	}
+}
+
 // 获取会话中的错误模型代理Ids
 func (s *sSession) GetErrorModelAgents(ctx context.Context) []string {
 

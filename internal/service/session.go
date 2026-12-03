@@ -50,6 +50,8 @@ type (
 		GetAppKey(ctx context.Context) *model.AppKey
 		// 记录错误模型代理ID到会话中
 		RecordErrorModelAgent(ctx context.Context, id string)
+		// 清空会话中的错误模型代理Ids
+		ClearErrorModelAgents(ctx context.Context)
 		// 获取会话中的错误模型代理Ids
 		GetErrorModelAgents(ctx context.Context) []string
 		// 记录错误密钥ID到会话中

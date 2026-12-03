@@ -338,24 +338,10 @@ func (s *sModelAgent) Pick(ctx context.Context, m *model.Model) (int, *model.Mod
 		return 0, nil, errors.ERR_NO_AVAILABLE_MODEL_AGENT
 	}
 
-	filterModelAgentList := make([]*model.ModelAgent, 0)
-	if len(modelAgentList) > 1 {
-		errorModelAgents := service.Session().GetErrorModelAgents(ctx)
-		if len(errorModelAgents) > 0 {
-			for _, modelAgent := range modelAgentList {
-				// 过滤错误的模型代理
-				if !slices.Contains(errorModelAgents, modelAgent.Id) {
-					filterModelAgentList = append(filterModelAgentList, modelAgent)
-				}
-			}
-			if len(filterModelAgentList) == 0 {
-				filterModelAgentList = modelAgentList
-			}
-		} else {
-			filterModelAgentList = modelAgentList
-		}
-	} else {
-		filterModelAgentList = modelAgentList
+	// 过滤本次请求已失败的模型代理, 已全部失败时清空失败记录
+	filterModelAgentList, reset := lb.FilterModelAgents(modelAgentList, service.Session().GetErrorModelAgents(ctx))
+	if reset {
+		service.Session().ClearErrorModelAgents(ctx)
 	}
 
 	if len(filterModelAgentList) == 0 {
@@ -533,24 +519,10 @@ func (s *sModelAgent) PickGroup(ctx context.Context, m *model.Model, group *mode
 		return 0, nil, errors.ERR_NO_AVAILABLE_MODEL_AGENT
 	}
 
-	filterModelAgentList := make([]*model.ModelAgent, 0)
-	if len(modelAgentList) > 1 {
-		errorModelAgents := service.Session().GetErrorModelAgents(ctx)
-		if len(errorModelAgents) > 0 {
-			for _, modelAgent := range modelAgentList {
-				// 过滤错误的模型代理
-				if !slices.Contains(errorModelAgents, modelAgent.Id) {
-					filterModelAgentList = append(filterModelAgentList, modelAgent)
-				}
-			}
-			if len(filterModelAgentList) == 0 {
-				filterModelAgentList = modelAgentList
-			}
-		} else {
-			filterModelAgentList = modelAgentList
-		}
-	} else {
-		filterModelAgentList = modelAgentList
+	// 过滤本次请求已失败的模型代理, 已全部失败时清空失败记录
+	filterModelAgentList, reset := lb.FilterModelAgents(modelAgentList, service.Session().GetErrorModelAgents(ctx))
+	if reset {
+		service.Session().ClearErrorModelAgents(ctx)
 	}
 
 	if len(filterModelAgentList) == 0 {
