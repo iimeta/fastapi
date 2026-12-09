@@ -988,7 +988,7 @@ func extractInteractionVideoMeta(body []byte) (seconds int, size, mode string) {
 		aspectRatio := gconv.String(format["aspect_ratio"])
 		resolution := gconv.String(format["resolution"])
 		if resolution != "" && aspectRatio != "" {
-			size = consts.VIDEO_RESOLUTION_RATIO[resolution+aspectRatio]
+			size = sconsts.VIDEO_RESOLUTION_RATIO[resolution+aspectRatio]
 		}
 		if size == "" && aspectRatio != "" {
 			size = aspectRatio

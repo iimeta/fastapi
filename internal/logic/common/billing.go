@@ -8,6 +8,7 @@ import (
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
+	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi-sdk/v2/tiktoken"
 	"github.com/iimeta/fastapi-sdk/v2/xai"
@@ -834,7 +835,7 @@ func imageGeneration(ctx context.Context, mak *MAK, billingData *common.BillingD
 				quality = "1K"
 			}
 
-			if size = consts.RESOLUTION_ASPECT_RATIO[quality+aspectRatio]; size != "" {
+			if size = sconsts.IMAGE_RESOLUTION_RATIO[quality+aspectRatio]; size != "" {
 				widthHeight = gstr.Split(size, `x`)
 				width = gconv.Int(widthHeight[0])
 				height = gconv.Int(widthHeight[1])
@@ -843,7 +844,7 @@ func imageGeneration(ctx context.Context, mak *MAK, billingData *common.BillingD
 
 	} else if gstr.HasSuffix(quality, "K") {
 
-		if size = consts.RESOLUTION_ASPECT_RATIO[quality+aspectRatio]; size != "" {
+		if size = sconsts.IMAGE_RESOLUTION_RATIO[quality+aspectRatio]; size != "" {
 			widthHeight := gstr.Split(size, `x`)
 			width = gconv.Int(widthHeight[0])
 			height = gconv.Int(widthHeight[1])
@@ -957,7 +958,7 @@ func layerDecomp(ctx context.Context, mak *MAK, billingData *common.BillingData,
 				quality = "1K"
 			}
 
-			if size = consts.RESOLUTION_ASPECT_RATIO[quality+aspectRatio]; size != "" {
+			if size = sconsts.IMAGE_RESOLUTION_RATIO[quality+aspectRatio]; size != "" {
 				widthHeight = gstr.Split(size, `x`)
 				width = gconv.Int(widthHeight[0])
 				height = gconv.Int(widthHeight[1])
@@ -966,7 +967,7 @@ func layerDecomp(ctx context.Context, mak *MAK, billingData *common.BillingData,
 
 	} else if gstr.HasSuffix(quality, "K") {
 
-		if size = consts.RESOLUTION_ASPECT_RATIO[quality+aspectRatio]; size != "" {
+		if size = sconsts.IMAGE_RESOLUTION_RATIO[quality+aspectRatio]; size != "" {
 			widthHeight := gstr.Split(size, `x`)
 			width = gconv.Int(widthHeight[0])
 			height = gconv.Int(widthHeight[1])
@@ -1190,7 +1191,7 @@ func videoGeneration(ctx context.Context, mak *MAK, billingData *common.BillingD
 			ratio = "16:9"
 		}
 
-		if size = consts.VIDEO_RESOLUTION_RATIO[resolution+ratio]; size != "" {
+		if size = sconsts.VIDEO_RESOLUTION_RATIO[resolution+ratio]; size != "" {
 			widthHeight := gstr.Split(size, `x`)
 			width = gconv.Int(widthHeight[0])
 			height = gconv.Int(widthHeight[1])

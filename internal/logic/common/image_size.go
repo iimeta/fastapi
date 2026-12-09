@@ -13,10 +13,10 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/text/gstr"
+	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	sutil "github.com/iimeta/fastapi-sdk/v2/util"
 	"github.com/iimeta/fastapi/v2/internal/config"
-	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/errors"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
@@ -61,7 +61,7 @@ func ExpectedGoogleImageSize(imageSize, aspectRatio string) (width, height int, 
 		return 0, 0, false
 	}
 
-	size := consts.RESOLUTION_ASPECT_RATIO[imageSize+aspectRatio]
+	size := sconsts.IMAGE_RESOLUTION_RATIO[imageSize+aspectRatio]
 	width, height = parseSizeWH(size)
 	if width > 0 && height > 0 {
 		return width, height, true

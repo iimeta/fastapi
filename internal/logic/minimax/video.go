@@ -12,6 +12,7 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
+	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/dao"
@@ -216,7 +217,7 @@ func videoSize(req *smodel.MiniMaxVideoCreateReq) string {
 		ratio = req.Ratio
 	}
 
-	return consts.VIDEO_RESOLUTION_RATIO[resolution+ratio]
+	return sconsts.VIDEO_RESOLUTION_RATIO[resolution+ratio]
 }
 
 func detectVideoMode(req *smodel.MiniMaxVideoCreateReq) string {
