@@ -6,9 +6,9 @@ replace github.com/iimeta/fastapi-sdk/v2 => ../fastapi-sdk
 
 require (
 	github.com/bwmarrin/snowflake v0.3.0
-	github.com/gogf/gf/contrib/nosql/redis/v2 v2.10.6
-	github.com/gogf/gf/v2 v2.10.6
-	github.com/gorilla/websocket v1.5.3
+	github.com/gogf/gf/contrib/nosql/redis/v2 v2.10.7
+	github.com/gogf/gf/v2 v2.10.7
+	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/iimeta/fastapi-sdk/v2 v2.5.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/tjfoc/gmsm v1.4.1
