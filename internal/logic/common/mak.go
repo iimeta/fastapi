@@ -40,6 +40,7 @@ type MAK struct {
 	App                *model.App
 	AppKey             *model.AppKey
 	Group              *model.Group
+	GroupAttempt       *GroupAttempt         // 分组重试: 当前分组尝试
 	Passthrough        *EffectivePassthrough // 有效透传配置
 }
 
@@ -94,28 +95,15 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 				return err
 			}
 
-		} else if mak.AppKey.IsBindGroup {
+		} else {
 
-			if mak.AppKey.Group == "" {
-				err = errors.ERR_GROUP_NOT_FOUND
-				logger.Error(ctx, err)
-				return err
+			// 绑定分组: 密钥优先于应用; groups 不为空以 groups 为准, 否则兼容旧的单个 group
+			ids := BindGroups(mak.App.Group, mak.App.Groups)
+			if mak.AppKey.IsBindGroup {
+				ids = BindGroups(mak.AppKey.Group, mak.AppKey.Groups)
 			}
 
-			if mak.Group, err = service.Group().GetCache(ctx, mak.AppKey.Group); err != nil {
-				logger.Error(ctx, err)
-				return err
-			}
-
-		} else if mak.App.IsBindGroup {
-
-			if mak.App.Group == "" {
-				err = errors.ERR_GROUP_NOT_FOUND
-				logger.Error(ctx, err)
-				return err
-			}
-
-			if mak.Group, err = service.Group().GetCache(ctx, mak.App.Group); err != nil {
+			if mak.Group, mak.ReqModel, err = mak.pickBindGroup(ctx, ids); err != nil {
 				logger.Error(ctx, err)
 				return err
 			}
@@ -351,9 +339,11 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 		isRetry, isDisabled := IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出本次失败的密钥和错误信息: 重试复用 mak, PickKey 会覆盖 mak.Key, 外层 err 也会被覆盖
+			disabledKey, disabledErrMsg := mak.Key, err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+				service.ModelAgent().DisabledKey(ctx, disabledKey, disabledErrMsg)
 
 			}, nil); err != nil {
 				logger.Error(ctx, err)

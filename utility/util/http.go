@@ -19,6 +19,7 @@ import (
 func SSEServer(ctx context.Context, data string, event ...string) error {
 
 	r := g.RequestFromCtx(ctx)
+	r.SetCtxVar(consts.RESPONSE_STARTED_KEY, true)
 	rw := r.Response.RawWriter()
 	flusher, ok := rw.(http.Flusher)
 	if !ok {

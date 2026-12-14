@@ -12,6 +12,7 @@ type App struct {
 	QuotaExpiresAt int64    `bson:"quota_expires_at,omitempty"` // 额度过期时间
 	IsBindGroup    bool     `bson:"is_bind_group,omitempty"`    // 是否绑定分组
 	Group          string   `bson:"group,omitempty"`            // 绑定分组
+	Groups         []string `bson:"groups,omitempty"`           // 绑定分组(多个, 按顺序重试)
 	IpWhitelist    []string `bson:"ip_whitelist,omitempty"`     // IP白名单
 	IpBlacklist    []string `bson:"ip_blacklist,omitempty"`     // IP黑名单
 	Remark         string   `bson:"remark,omitempty"`           // 备注

@@ -7,6 +7,7 @@ import (
 	"github.com/gogf/gf/v2/encoding/gjson"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/audio/v1"
 	"github.com/iimeta/fastapi/v2/internal/errors"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
@@ -55,7 +56,9 @@ func (c *ControllerV1) Transcriptions(ctx context.Context, req *v1.Transcription
 		req.Duration = duration.Seconds()
 	}
 
-	response, err := service.Audio().Transcriptions(ctx, req, nil, nil)
+	response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.AudioResponse, error) {
+		return service.Audio().Transcriptions(ctx, req, nil, nil)
+	})
 	if err != nil {
 		return nil, err
 	}

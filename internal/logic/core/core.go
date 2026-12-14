@@ -162,7 +162,7 @@ func (s *sCore) Refresh(ctx context.Context) error {
 		}
 
 		if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-			if _, err = redis.HSetStrAny(ctx, fmt.Sprintf(consts.API_RESELLER_USAGE_KEY, reseller.UserId), consts.RESELLER_QUOTA_FIELD, reseller.Quota); err != nil {
+			if _, err := redis.HSetStrAny(ctx, fmt.Sprintf(consts.API_RESELLER_USAGE_KEY, reseller.UserId), consts.RESELLER_QUOTA_FIELD, reseller.Quota); err != nil {
 				logger.Error(ctx, err)
 			}
 		}, nil); err != nil {
@@ -191,7 +191,7 @@ func (s *sCore) Refresh(ctx context.Context) error {
 		}
 
 		if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-			if _, err = redis.HSetStrAny(ctx, fmt.Sprintf(consts.API_USER_USAGE_KEY, user.UserId), consts.USER_QUOTA_FIELD, user.Quota); err != nil {
+			if _, err := redis.HSetStrAny(ctx, fmt.Sprintf(consts.API_USER_USAGE_KEY, user.UserId), consts.USER_QUOTA_FIELD, user.Quota); err != nil {
 				logger.Error(ctx, err)
 			}
 		}, nil); err != nil {
@@ -255,7 +255,7 @@ func (s *sCore) Refresh(ctx context.Context) error {
 			}
 
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-				if _, err = redis.HSet(ctx, fmt.Sprintf(consts.API_USER_USAGE_KEY, app.UserId), fields); err != nil {
+				if _, err := redis.HSet(ctx, fmt.Sprintf(consts.API_USER_USAGE_KEY, app.UserId), fields); err != nil {
 					logger.Error(ctx, err)
 				}
 			}, nil); err != nil {

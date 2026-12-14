@@ -6,6 +6,7 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/video/v1"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
@@ -23,7 +24,9 @@ func (c *ControllerV1) Create(ctx context.Context, req *v1.CreateReq) (res *v1.C
 		req.InputReference = fileHeader
 	}
 
-	response, err := service.Video().Create(ctx, req, nil, nil)
+	response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.VideoJobResponse, error) {
+		return service.Video().Create(ctx, req, nil, nil)
+	})
 	if err != nil {
 		return nil, err
 	}

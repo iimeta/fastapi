@@ -6,6 +6,7 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/general/v1"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/errors"
@@ -32,13 +33,20 @@ func (c *ControllerV1) General(ctx context.Context, req *v1.GeneralReq) (res *v1
 	}
 
 	if req.Stream {
-		if err = service.General().GeneralStream(ctx, r, nil, nil); err != nil {
+
+		if err = common.GroupRetry(ctx, func(ctx context.Context) error {
+			return service.General().GeneralStream(ctx, r, nil, nil)
+		}); err != nil {
 			return nil, err
 		}
+
 		r.SetCtxVar("stream", req.Stream)
+
 	} else {
 
-		response, err := service.General().General(ctx, r, nil, nil)
+		response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.ChatCompletionResponse, error) {
+			return service.General().General(ctx, r, nil, nil)
+		})
 		if err != nil {
 			return nil, err
 		}

@@ -86,16 +86,18 @@ func (s *sGoogle) Interactions(ctx context.Context, request *ghttp.Request, fall
 
 				if mak.ReqModel.Type == 2 {
 
-					if after.ImageGenerationRequest, err = common.NewConverter(ctx, sconsts.PROVIDER_GOOGLE).ConvImageGenerationsRequest(ctx, request.GetBody()); err != nil {
-						logger.Error(ctx, err)
+					var convErr error
+
+					if after.ImageGenerationRequest, convErr = common.NewConverter(ctx, sconsts.PROVIDER_GOOGLE).ConvImageGenerationsRequest(ctx, request.GetBody()); convErr != nil {
+						logger.Error(ctx, convErr)
 					}
 
 					if after.ImageGenerationRequest.Model == "" {
 						after.ImageGenerationRequest.Model = mak.ReqModel.Model
 					}
 
-					if after.ImageResponse, err = common.NewConverter(ctx, sconsts.PROVIDER_GOOGLE).ConvImageGenerationsResponse(ctx, response.ResponseBytes); err != nil {
-						logger.Error(ctx, err)
+					if after.ImageResponse, convErr = common.NewConverter(ctx, sconsts.PROVIDER_GOOGLE).ConvImageGenerationsResponse(ctx, response.ResponseBytes); convErr != nil {
+						logger.Error(ctx, convErr)
 					}
 
 					if len(storedImageData) > 0 {
@@ -173,8 +175,12 @@ func (s *sGoogle) Interactions(ctx context.Context, request *ghttp.Request, fall
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+			disabledErrMsg := err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+
+				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
+
 			}, nil); err != nil {
 				logger.Error(ctx, err)
 			}
@@ -337,8 +343,10 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 
 				if mak.ReqModel.Type == 2 {
 
-					if after.ImageGenerationRequest, err = common.NewConverter(ctx, sconsts.PROVIDER_GOOGLE).ConvImageGenerationsRequest(ctx, request.GetBody()); err != nil {
-						logger.Error(ctx, err)
+					var convErr error
+
+					if after.ImageGenerationRequest, convErr = common.NewConverter(ctx, sconsts.PROVIDER_GOOGLE).ConvImageGenerationsRequest(ctx, request.GetBody()); convErr != nil {
+						logger.Error(ctx, convErr)
 					}
 
 					if after.ImageGenerationRequest.Model == "" {
@@ -427,8 +435,12 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+			disabledErrMsg := err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+
+				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
+
 			}, nil); err != nil {
 				logger.Error(ctx, err)
 			}
@@ -518,8 +530,12 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 			isRetry, isDisabled := common.IsNeedRetry(err)
 
 			if isDisabled {
+				// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+				disabledErrMsg := err.Error()
 				if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-					service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+
+					service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
+
 				}, nil); err != nil {
 					logger.Error(ctx, err)
 				}

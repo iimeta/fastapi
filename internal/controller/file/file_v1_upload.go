@@ -8,6 +8,7 @@ import (
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/util/gconv"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/file/v1"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
@@ -53,7 +54,9 @@ func (c *ControllerV1) Upload(ctx context.Context, req *v1.UploadReq) (res *v1.U
 		req.Model = req.Provider + "-files"
 	}
 
-	response, err := service.File().Upload(ctx, req, nil, nil)
+	response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.FileResponse, error) {
+		return service.File().Upload(ctx, req, nil, nil)
+	})
 	if err != nil {
 		return nil, err
 	}

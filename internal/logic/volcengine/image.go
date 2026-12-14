@@ -119,8 +119,12 @@ func (s *sVolcEngine) ImageGenerations(ctx context.Context, data []byte, fallbac
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+			disabledErrMsg := err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+
+				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
+
 			}, nil); err != nil {
 				logger.Error(ctx, err)
 			}
@@ -296,8 +300,12 @@ func (s *sVolcEngine) ImageGenerationsStream(ctx context.Context, data []byte, f
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+			disabledErrMsg := err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+
+				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
+
 			}, nil); err != nil {
 				logger.Error(ctx, err)
 			}
@@ -378,8 +386,12 @@ func (s *sVolcEngine) ImageGenerationsStream(ctx context.Context, data []byte, f
 			service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
 
 			if _, isDisabled := common.IsNeedRetry(err); isDisabled {
+				// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+				disabledErrMsg := err.Error()
 				if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-					service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+
+					service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
+
 				}, nil); err != nil {
 					logger.Error(ctx, err)
 				}

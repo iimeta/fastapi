@@ -103,9 +103,11 @@ func (s *sAudio) Speech(ctx context.Context, data []byte, fallbackModelAgent *mo
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+			disabledErrMsg := err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
 
 			}, nil); err != nil {
 				logger.Error(ctx, err)
@@ -248,9 +250,11 @@ func (s *sAudio) Transcriptions(ctx context.Context, params *v1.TranscriptionsRe
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+			disabledErrMsg := err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
 
 			}, nil); err != nil {
 				logger.Error(ctx, err)

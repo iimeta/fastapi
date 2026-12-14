@@ -6,6 +6,7 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/moderation/v1"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
@@ -19,7 +20,9 @@ func (c *ControllerV1) Moderations(ctx context.Context, req *v1.ModerationsReq) 
 		logger.Debugf(ctx, "Controller Moderations time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	response, err := service.Moderation().Moderations(ctx, req.ModerationRequest, nil, nil)
+	response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.ModerationResponse, error) {
+		return service.Moderation().Moderations(ctx, req.ModerationRequest, nil, nil)
+	})
 	if err != nil {
 		return nil, err
 	}

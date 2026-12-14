@@ -5,6 +5,7 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/google/v1"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
@@ -19,12 +20,20 @@ func (c *ControllerV1) Interactions(ctx context.Context, req *v1.InteractionsReq
 	}()
 
 	if req.Stream || req.Alt == "sse" {
-		if err = service.Google().InteractionsStream(ctx, g.RequestFromCtx(ctx), nil, nil); err != nil {
+
+		if err = common.GroupRetry(ctx, func(ctx context.Context) error {
+			return service.Google().InteractionsStream(ctx, g.RequestFromCtx(ctx), nil, nil)
+		}); err != nil {
 			return nil, err
 		}
+
 		g.RequestFromCtx(ctx).SetCtxVar("stream", true)
+
 	} else {
-		response, err := service.Google().Interactions(ctx, g.RequestFromCtx(ctx), nil, nil)
+
+		response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.GoogleInteractionRes, error) {
+			return service.Google().Interactions(ctx, g.RequestFromCtx(ctx), nil, nil)
+		})
 		if err != nil {
 			return nil, err
 		}

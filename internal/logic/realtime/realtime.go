@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"sync/atomic"
 	"time"
 
 	"github.com/gogf/gf/v2/encoding/gjson"
@@ -85,9 +86,9 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 			FallbackModelAgent: fallbackModelAgent,
 			FallbackModel:      fallbackModel,
 		}
-		connTime  int64
-		duration  int64
-		totalTime int64
+		connTime  atomic.Int64
+		duration  atomic.Int64
+		totalTime atomic.Int64
 		retryInfo *mcommon.Retry
 		attempt   *common.AttemptLog
 	)
@@ -102,9 +103,9 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 					Action:            consts.ACTION_REALTIME,
 					Error:             err,
 					RetryInfo:         retryInfo,
-					ConnTime:          connTime,
-					Duration:          duration,
-					TotalTime:         totalTime,
+					ConnTime:          connTime.Load(),
+					Duration:          duration.Load(),
+					TotalTime:         totalTime.Load(),
 				}
 				common.FinishAttempt(ctx, now, attempt, after)
 				common.AfterHandler(ctx, mak, after)
@@ -132,9 +133,11 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+			disabledErrMsg := err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
 
 			}, nil); err != nil {
 				logger.Error(ctx, err)
@@ -160,7 +163,7 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 									ErrMsg:     err.Error(),
 								}
 
-								attempt = common.CaptureAttempt(ctx, now, totalTime, connTime, duration)
+								attempt = common.CaptureAttempt(ctx, now, totalTime.Load(), connTime.Load(), duration.Load())
 								return s.Realtime(g.RequestFromCtx(ctx).GetCtx(), r, params, fallbackModelAgent, fallbackModel)
 							}
 						}
@@ -173,7 +176,7 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 									ErrMsg:     err.Error(),
 								}
 
-								attempt = common.CaptureAttempt(ctx, now, totalTime, connTime, duration)
+								attempt = common.CaptureAttempt(ctx, now, totalTime.Load(), connTime.Load(), duration.Load())
 								return s.Realtime(g.RequestFromCtx(ctx).GetCtx(), r, params, nil, fallbackModel)
 							}
 						}
@@ -189,7 +192,7 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 				ErrMsg:     err.Error(),
 			}
 
-			attempt = common.CaptureAttempt(ctx, now, totalTime, connTime, duration)
+			attempt = common.CaptureAttempt(ctx, now, totalTime.Load(), connTime.Load(), duration.Load())
 			return s.Realtime(g.RequestFromCtx(ctx).GetCtx(), r, params, fallbackModelAgent, fallbackModel, append(retry, 1)...)
 		}
 
@@ -211,9 +214,9 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 				return
 			}
 
-			connTime = response.ConnTime
-			duration = response.Duration
-			totalTime = response.TotalTime
+			connTime.Store(response.ConnTime)
+			duration.Store(response.Duration)
+			totalTime.Store(response.TotalTime)
 
 			if response.Error != nil {
 
@@ -234,9 +237,9 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 						Action:            consts.ACTION_REALTIME,
 						Error:             response.Error,
 						RetryInfo:         retryInfo,
-						ConnTime:          connTime,
-						Duration:          duration,
-						TotalTime:         totalTime,
+						ConnTime:          connTime.Load(),
+						Duration:          duration.Load(),
+						TotalTime:         totalTime.Load(),
 					}
 					common.FinishAttempt(ctx, now, attempt, after)
 					common.AfterHandler(ctx, mak, after)
@@ -255,7 +258,7 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 			logger.Debugf(ctx, "sRealtime Response messageType: %d, message: %s", response.MessageType, response.Message)
 
 			realtimeResponse := new(model.RealtimeResponse)
-			if err = gjson.Unmarshal(response.Message, &realtimeResponse); err != nil {
+			if err := gjson.Unmarshal(response.Message, &realtimeResponse); err != nil {
 				logger.Errorf(ctx, "sRealtime response.Message: %s, error: %v", response.Message, err)
 				return
 			}
@@ -322,7 +325,6 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 						Completion:        completion,
 						Action:            consts.ACTION_REALTIME,
 						Usage:             usage,
-						Error:             err,
 						RetryInfo:         retryInfo,
 						ConnTime:          response.ConnTime,
 						Duration:          response.Duration,
@@ -340,7 +342,7 @@ func (s *sRealtime) Realtime(ctx context.Context, r *ghttp.Request, params model
 			}
 
 			if len(response.Message) > 0 {
-				if err = conn.WriteMessage(response.MessageType, response.Message); err != nil {
+				if err := conn.WriteMessage(response.MessageType, response.Message); err != nil {
 					logger.Error(ctx, err)
 					return
 				}

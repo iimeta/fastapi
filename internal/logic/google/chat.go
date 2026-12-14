@@ -86,16 +86,18 @@ func (s *sGoogle) Completions(ctx context.Context, request *ghttp.Request, fallb
 
 				if mak.ReqModel.Type == 2 {
 
-					if after.ImageGenerationRequest, err = converter.ConvImageGenerationsRequest(ctx, request.GetBody()); err != nil {
-						logger.Error(ctx, err)
+					var convErr error
+
+					if after.ImageGenerationRequest, convErr = converter.ConvImageGenerationsRequest(ctx, request.GetBody()); convErr != nil {
+						logger.Error(ctx, convErr)
 					}
 
 					if after.ImageGenerationRequest.Model == "" {
 						after.ImageGenerationRequest.Model = mak.ReqModel.Model
 					}
 
-					if after.ImageResponse, err = converter.ConvImageGenerationsResponse(ctx, response.ResponseBytes); err != nil {
-						logger.Error(ctx, err)
+					if after.ImageResponse, convErr = converter.ConvImageGenerationsResponse(ctx, response.ResponseBytes); convErr != nil {
+						logger.Error(ctx, convErr)
 					}
 
 					// 日志优先用转储结果; 未转储时从响应提取 URL(上游已返回 url 的场景)
@@ -205,9 +207,11 @@ func (s *sGoogle) Completions(ctx context.Context, request *ghttp.Request, fallb
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+			disabledErrMsg := err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
 
 			}, nil); err != nil {
 				logger.Error(ctx, err)
@@ -399,8 +403,10 @@ func (s *sGoogle) CompletionsStream(ctx context.Context, request *ghttp.Request,
 
 				if mak.ReqModel.Type == 2 {
 
-					if after.ImageGenerationRequest, err = converter.ConvImageGenerationsRequest(ctx, request.GetBody()); err != nil {
-						logger.Error(ctx, err)
+					var convErr error
+
+					if after.ImageGenerationRequest, convErr = converter.ConvImageGenerationsRequest(ctx, request.GetBody()); convErr != nil {
+						logger.Error(ctx, convErr)
 					}
 
 					if after.ImageGenerationRequest.Model == "" {
@@ -502,9 +508,11 @@ func (s *sGoogle) CompletionsStream(ctx context.Context, request *ghttp.Request,
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
 		if isDisabled {
+			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+			disabledErrMsg := err.Error()
 			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-				service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
 
 			}, nil); err != nil {
 				logger.Error(ctx, err)
@@ -643,9 +651,11 @@ func (s *sGoogle) CompletionsStream(ctx context.Context, request *ghttp.Request,
 			isRetry, isDisabled := common.IsNeedRetry(err)
 
 			if isDisabled {
+				// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
+				disabledErrMsg := err.Error()
 				if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
 
-					service.ModelAgent().DisabledKey(ctx, mak.Key, err.Error())
+					service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
 
 				}, nil); err != nil {
 					logger.Error(ctx, err)

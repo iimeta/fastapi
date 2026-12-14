@@ -6,6 +6,7 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/video/v1"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
@@ -19,7 +20,9 @@ func (c *ControllerV1) Remix(ctx context.Context, req *v1.RemixReq) (res *v1.Rem
 		logger.Debugf(ctx, "Controller Remix time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	response, err := service.Video().Remix(ctx, req, nil, nil)
+	response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.VideoJobResponse, error) {
+		return service.Video().Remix(ctx, req, nil, nil)
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -117,3 +117,8 @@ const (
 	ENDPOINT_REALTIME             = "/v1/realtime"
 	ENDPOINT_INTERACTIONS         = "interactions"
 )
+
+const (
+	RESPONSE_STARTED_KEY = "response_started" // 已开始向客户端输出响应(流式)
+	GROUP_ATTEMPT_KEY    = "group_attempt"    // 分组重试: 当前分组尝试
+)

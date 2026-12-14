@@ -6,6 +6,7 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/chat/v1"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
@@ -22,7 +23,9 @@ func (c *ControllerV1) Completions(ctx context.Context, req *v1.CompletionsReq) 
 	if !req.IsToResponses {
 		if req.Stream {
 
-			if err = service.Chat().CompletionsStream(ctx, req.ChatCompletionRequest, nil, nil); err != nil {
+			if err = common.GroupRetry(ctx, func(ctx context.Context) error {
+				return service.Chat().CompletionsStream(ctx, req.ChatCompletionRequest, nil, nil)
+			}); err != nil {
 				return nil, err
 			}
 
@@ -30,7 +33,9 @@ func (c *ControllerV1) Completions(ctx context.Context, req *v1.CompletionsReq) 
 
 		} else {
 
-			response, err := service.Chat().Completions(ctx, req.ChatCompletionRequest, nil, nil)
+			response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.ChatCompletionResponse, error) {
+				return service.Chat().Completions(ctx, req.ChatCompletionRequest, nil, nil)
+			})
 			if err != nil {
 				return nil, err
 			}
@@ -49,12 +54,20 @@ func (c *ControllerV1) Completions(ctx context.Context, req *v1.CompletionsReq) 
 		}
 	} else {
 		if req.Stream {
-			if err = service.OpenAI().ResponsesStream(ctx, g.RequestFromCtx(ctx), true, nil, nil); err != nil {
+
+			if err = common.GroupRetry(ctx, func(ctx context.Context) error {
+				return service.OpenAI().ResponsesStream(ctx, g.RequestFromCtx(ctx), true, nil, nil)
+			}); err != nil {
 				return nil, err
 			}
+
 			g.RequestFromCtx(ctx).SetCtxVar("stream", true)
+
 		} else {
-			response, err := service.OpenAI().Responses(ctx, g.RequestFromCtx(ctx), true, nil, nil)
+
+			response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.OpenAIResponsesRes, error) {
+				return service.OpenAI().Responses(ctx, g.RequestFromCtx(ctx), true, nil, nil)
+			})
 			if err != nil {
 				return nil, err
 			}

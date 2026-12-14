@@ -6,6 +6,7 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/embedding/v1"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
@@ -19,7 +20,9 @@ func (c *ControllerV1) Embeddings(ctx context.Context, req *v1.EmbeddingsReq) (r
 		logger.Debugf(ctx, "Controller Embeddings time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	response, err := service.Embedding().Embeddings(ctx, g.RequestFromCtx(ctx).GetBody(), nil, nil)
+	response, err := common.GroupRetryV(ctx, func(ctx context.Context) (smodel.EmbeddingResponse, error) {
+		return service.Embedding().Embeddings(ctx, g.RequestFromCtx(ctx).GetBody(), nil, nil)
+	})
 	if err != nil {
 		return nil, err
 	}
