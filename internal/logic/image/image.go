@@ -261,7 +261,7 @@ func (s *sImage) Generations(ctx context.Context, data []byte, fallbackModelAgen
 			// 先统一替换图像 URL, 再进行尺寸校验
 			common.ReplaceImageResponseUrls(&response)
 
-			if err = common.CheckGeneratedImageSize(ctx, expectedW, expectedH, response.Data); err != nil {
+			if err = common.CheckGeneratedImageSize(ctx, []common.ImageWH{{W: expectedW, H: expectedH}}, response.Data); err != nil {
 				logger.Error(ctx, err)
 
 				if shouldRetry, retryCount := common.ExcludeAgentForImageSizeRetry(ctx, mak); shouldRetry {
@@ -773,7 +773,7 @@ func (s *sImage) Edits(ctx context.Context, params smodel.ImageEditRequest, fall
 			// 先统一替换图像 URL, 再进行尺寸校验
 			common.ReplaceImageResponseUrls(&response)
 
-			if err = common.CheckGeneratedImageSize(ctx, expectedW, expectedH, response.Data); err != nil {
+			if err = common.CheckGeneratedImageSize(ctx, []common.ImageWH{{W: expectedW, H: expectedH}}, response.Data); err != nil {
 				logger.Error(ctx, err)
 
 				if shouldRetry, retryCount := common.ExcludeAgentForImageSizeRetry(ctx, mak); shouldRetry {

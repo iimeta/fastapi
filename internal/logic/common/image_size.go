@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"fmt"
 	stdimage "image"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"math"
 	"net/url"
+	"sort"
 	"time"
 
 	"github.com/gogf/gf/v2/frame/g"
@@ -38,19 +41,23 @@ func ExpectedImageSize(size string) (width, height int, ok bool) {
 	return 0, 0, false
 }
 
-// 从 Google imageSize(1K/2K/4K) + aspectRatio 解析期望宽高, 映射与 billing.imageGeneration 一致.
-// 分辨率和比例都未传时 ok=false, 调用方应跳过校验; 只传其一则补默认值(1K / 1:1).
-func ExpectedGoogleImageSize(imageSize, aspectRatio string) (width, height int, ok bool) {
+// 期望的图像宽高
+type ImageWH struct {
+	W int
+	H int
+}
+
+// 从 Google imageSize(1K/2K/4K/8K) + aspectRatio 解析期望宽高候选, 映射与 billing.imageGeneration 一致.
+// 分辨率和比例都未传时 ok=false, 调用方应跳过校验.
+// 传了比例: 返回 档位+比例 对应的 1 个候选(未传档位默认 1K).
+// 未传比例: 上游会按参考图比例出图, 返回该档位下所有比例的候选, 校验时取比例最接近实际图的一个.
+func ExpectedGoogleImageSize(imageSize, aspectRatio string) (candidates []ImageWH, ok bool) {
 
 	imageSize = gstr.Trim(imageSize)
 	aspectRatio = gstr.Trim(aspectRatio)
 
 	if imageSize == "" && aspectRatio == "" {
-		return 0, 0, false
-	}
-
-	if aspectRatio == "" {
-		aspectRatio = "1:1"
+		return nil, false
 	}
 
 	if imageSize == "" {
@@ -58,23 +65,70 @@ func ExpectedGoogleImageSize(imageSize, aspectRatio string) (width, height int, 
 	}
 
 	if !gstr.HasSuffix(imageSize, "K") {
-		return 0, 0, false
+		return nil, false
 	}
 
-	size := sconsts.IMAGE_RESOLUTION_RATIO[imageSize+aspectRatio]
-	width, height = parseSizeWH(size)
-	if width > 0 && height > 0 {
-		return width, height, true
+	if aspectRatio != "" {
+		width, height := parseSizeWH(sconsts.IMAGE_RESOLUTION_RATIO[imageSize+aspectRatio])
+		if width > 0 && height > 0 {
+			return []ImageWH{{W: width, H: height}}, true
+		}
+		return nil, false
 	}
 
-	return 0, 0, false
+	// 排序保证候选顺序稳定
+	keys := make([]string, 0, len(sconsts.IMAGE_RESOLUTION_RATIO))
+	for key := range sconsts.IMAGE_RESOLUTION_RATIO {
+		if gstr.HasPrefix(key, imageSize) {
+			keys = append(keys, key)
+		}
+	}
+	sort.Strings(keys)
+
+	for _, key := range keys {
+		if width, height := parseSizeWH(sconsts.IMAGE_RESOLUTION_RATIO[key]); width > 0 && height > 0 {
+			candidates = append(candidates, ImageWH{W: width, H: height})
+		}
+	}
+
+	return candidates, len(candidates) > 0
+}
+
+// 多个候选时取比例最接近实际图的一个; 用 |ln(实际比例/候选比例)| 衡量, 横竖对称.
+func pickExpectedImageSize(candidates []ImageWH, actualW, actualH int) ImageWH {
+
+	if len(candidates) == 1 || actualW <= 0 || actualH <= 0 {
+		return candidates[0]
+	}
+
+	actual := float64(actualW) / float64(actualH)
+	best, bestDiff := candidates[0], math.MaxFloat64
+
+	for _, c := range candidates {
+		if c.W <= 0 || c.H <= 0 {
+			continue
+		}
+		if diff := math.Abs(math.Log(actual / (float64(c.W) / float64(c.H)))); diff < bestDiff {
+			best, bestDiff = c, diff
+		}
+	}
+
+	return best
 }
 
 // 校验上游返回的图片尺寸: 宽高一致(允许对调)通过; 否则像素数 >= 期望也通过.
 // data 中每张图的 Url(http/https 或 data URI) 与 B64Json(原始 base64 或 data URI) 均支持.
-func CheckGeneratedImageSize(ctx context.Context, expectedW, expectedH int, data []smodel.ImageResponseData) error {
+// candidates 为期望宽高候选; 多个候选(未传比例)时, 每张图取比例最接近的一个作为期望.
+func CheckGeneratedImageSize(ctx context.Context, candidates []ImageWH, data []smodel.ImageResponseData) error {
 
-	if expectedW <= 0 || expectedH <= 0 {
+	valid := make([]ImageWH, 0, len(candidates))
+	for _, c := range candidates {
+		if c.W > 0 && c.H > 0 {
+			valid = append(valid, c)
+		}
+	}
+
+	if len(valid) == 0 {
 		return nil
 	}
 
@@ -96,12 +150,19 @@ func CheckGeneratedImageSize(ctx context.Context, expectedW, expectedH int, data
 			return errors.NewErrorf(500, "image_size_mismatch", "Generated image size mismatch: failed to decode image %d: %s.", "fastapi_error", nil, i, err.Error())
 		}
 
-		if imageSizeMatches(expectedW, expectedH, actualW, actualH) {
+		expected := pickExpectedImageSize(valid, actualW, actualH)
+
+		if imageSizeMatches(expected.W, expected.H, actualW, actualH) {
 			continue
 		}
 
-		logger.Infof(ctx, "CheckGeneratedImageSize image[%d] mismatch: expected %dx%d, got %dx%d", i, expectedW, expectedH, actualW, actualH)
-		return errors.NewErrorf(500, "image_size_mismatch", "Generated image size mismatch: expected %dx%d, got %dx%d.", "fastapi_error", nil, expectedW, expectedH, actualW, actualH)
+		expectedDesc := fmt.Sprintf("%dx%d", expected.W, expected.H)
+		if len(valid) > 1 {
+			expectedDesc += " (ratio auto, closest)"
+		}
+
+		logger.Infof(ctx, "CheckGeneratedImageSize image[%d] mismatch: expected %s, got %dx%d", i, expectedDesc, actualW, actualH)
+		return errors.NewErrorf(500, "image_size_mismatch", "Generated image size mismatch: expected %s, got %dx%d.", "fastapi_error", nil, expectedDesc, actualW, actualH)
 	}
 
 	return nil

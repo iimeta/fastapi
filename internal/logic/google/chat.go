@@ -318,12 +318,12 @@ func (s *sGoogle) Completions(ctx context.Context, request *ghttp.Request, fallb
 	if mak.ReqModel != nil && mak.ReqModel.Type == 2 && response.ResponseBytes != nil && common.ShouldCheckImageSize(mak) {
 		if imgReq, convErr := converter.ConvImageGenerationsRequest(ctx, request.GetBody()); convErr != nil {
 			logger.Error(ctx, convErr)
-		} else if expectedW, expectedH, ok := common.ExpectedGoogleImageSize(imgReq.Quality, imgReq.AspectRatio); ok {
+		} else if candidates, ok := common.ExpectedGoogleImageSize(imgReq.Quality, imgReq.AspectRatio); ok {
 
 			// 先统一替换图像 URL, 再进行尺寸校验
 			response.ResponseBytes = common.ReplaceImageUrlsInJSON(response.ResponseBytes)
 
-			if err = common.CheckGeneratedImageSize(ctx, expectedW, expectedH, extractGoogleImageDataForLog(response.ResponseBytes)); err != nil {
+			if err = common.CheckGeneratedImageSize(ctx, candidates, extractGoogleImageDataForLog(response.ResponseBytes)); err != nil {
 				logger.Error(ctx, err)
 
 				if shouldRetry, retryCount := common.ExcludeAgentForImageSizeRetry(ctx, mak); shouldRetry {
