@@ -2,10 +2,7 @@ package common
 
 import (
 	"context"
-	"fmt"
 	"slices"
-	"sync"
-	"time"
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
@@ -13,7 +10,6 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/errors"
 	"github.com/iimeta/fastapi/v2/internal/model"
-	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
 )
@@ -24,7 +20,9 @@ import (
 // 当前分组(含其下模型代理的重试、降级、计费方式切换)整个流程走完仍失败, 才切换到下一个分组,
 // 用下一个分组重新发起整个请求, 相当于模拟用户重新请求一次; 有一个分组成功即返回, 全部失败才返回失败.
 //
-// 日志: 中间分组的失败记为重试日志(is_retry, 用户不可见), 最后一个分组的失败照常记录(用户可见).
+// 日志: 每个分组最终的失败都按普通失败日志记录(用户可见, 便于用户知道为什么切换到了后面的分组),
+// 分组内模型代理重试的中间失败仍为重试日志(is_retry); 选分组时跳过的不可用分组(禁用、过期、额度不足、
+// 无此模型、计费方式不匹配等)不发起请求, 不记录日志, 只打网关运行日志.
 
 // 每轮分组尝试的上下文, 由 GroupRetryV 创建并放入请求上下文, InitMAK 选定分组后回填
 type GroupAttempt struct {
@@ -33,40 +31,12 @@ type GroupAttempt struct {
 	Total     int    // 绑定分组总数, <= 1 时不会切换分组
 	GroupId   string // 本轮使用的分组ID
 	GroupName string // 本轮使用的分组名称
-
-	done     chan struct{}
-	once     sync.Once
-	switched bool
 }
 
 func newGroupAttempt(start int) *GroupAttempt {
 	return &GroupAttempt{
 		Start: start,
 		Index: start,
-		done:  make(chan struct{}),
-	}
-}
-
-// 外层给出本轮结论: 是否切换到下一个分组
-func (a *GroupAttempt) decide(switched bool) {
-	a.once.Do(func() {
-		a.switched = switched
-		close(a.done)
-	})
-}
-
-// 等待外层结论(请求函数返回后会立即给出), 返回本轮失败后是否会切换到下一个分组
-func (a *GroupAttempt) WaitSwitched() bool {
-
-	if a == nil || a.Total <= 1 {
-		return false
-	}
-
-	select {
-	case <-a.done:
-		return a.switched
-	case <-time.After(time.Minute):
-		return false
 	}
 }
 
@@ -293,7 +263,6 @@ func GroupRetryV[T any](ctx context.Context, fn func(ctx context.Context) (T, er
 		response, err = fn(r.GetCtx())
 
 		switched := err != nil && attempt.Index+1 < attempt.Total && IsGroupSwitchError(err) && !IsResponseStarted(r)
-		attempt.decide(switched)
 
 		if !switched {
 
@@ -315,24 +284,5 @@ func GroupRetryV[T any](ctx context.Context, fn func(ctx context.Context) (T, er
 
 		var zero T
 		response = zero
-	}
-}
-
-// 本次分组最终失败且会切换到下一个分组时, 将日志标记为重试日志(用户不可见)
-func markGroupRetry(mak *MAK, after *mcommon.AfterHandler) {
-
-	if mak == nil || after == nil || after.RetryInfo != nil || after.Error == nil {
-		return
-	}
-
-	attempt := mak.GroupAttempt
-	if !attempt.WaitSwitched() {
-		return
-	}
-
-	after.RetryInfo = &mcommon.Retry{
-		IsRetry:    true,
-		RetryCount: attempt.Index + 1,
-		ErrMsg:     fmt.Sprintf("group retry %d/%d [%s]: %s", attempt.Index+1, attempt.Total, attempt.GroupName, after.Error.Error()),
 	}
 }

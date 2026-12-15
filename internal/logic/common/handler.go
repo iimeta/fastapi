@@ -27,9 +27,6 @@ func BeforeHandler(ctx context.Context, before *mcommon.BeforeHandler) {
 // 后置处理器
 func AfterHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 
-	// 分组重试: 本次分组最终失败且会切换到下一个分组时, 记为重试日志(用户不可见)
-	markGroupRetry(mak, after)
-
 	defer func() {
 
 		if after.RetryInfo != nil {
