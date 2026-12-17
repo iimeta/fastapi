@@ -24,6 +24,7 @@ type ModelAgent struct {
 	IsNeverDisable           bool                          `json:"is_never_disable,omitempty"`            // 是否永不禁用
 	LbStrategy               int                           `json:"lb_strategy,omitempty"`                 // 密钥负载均衡策略[1:轮询, 2:权重]
 	IsEnableDataPassthrough  bool                          `json:"is_enable_data_passthrough,omitempty"`  // 是否启用数据透传
+	IsDisableReasoning       bool                          `json:"is_disable_reasoning,omitempty"`        // 是否关闭推理
 	ReqPassthroughParams     []string                      `json:"req_passthrough_params,omitempty"`      // 请求透传参数
 	ReqHeaderPassthroughMode int                           `json:"req_header_passthrough_mode,omitempty"` // 请求头透传模式[1:全量, 2:指定]
 	ReqHeaderPassthroughList []string                      `json:"req_header_passthrough_list,omitempty"` // 请求头透传白名单

@@ -52,6 +52,7 @@ func NewAdapter(ctx context.Context, mak *MAK, isLong bool) (adapter sdk.Adapter
 		ReqPassthroughParams: getReqPassthroughParams(mak.Passthrough),
 		ResPassthroughParams: getResPassthroughParams(mak.Passthrough),
 		PassthroughHeader:    getPassthroughHeaders(ctx, mak.Passthrough),
+		DisableReasoning:     mak.DisableReasoning,
 	}
 
 	if mak.Passthrough != nil && slices.Contains(mak.Passthrough.ReqParams, "req_path") {
@@ -106,6 +107,7 @@ func NewAdapterOfficial(ctx context.Context, mak *MAK, isLong bool) (adapter sdk
 		ProxyUrl:             config.Cfg.Http.ProxyUrl,
 		ReqPassthroughParams: []string{"req_data"},
 		PassthroughHeader:    getPassthroughHeaders(ctx, mak.Passthrough),
+		DisableReasoning:     mak.DisableReasoning,
 	}
 
 	if isLong {
@@ -156,6 +158,7 @@ func NewAdapterOpenAI(ctx context.Context, mak *MAK, isLong bool) *openai.OpenAI
 		ProxyUrl:             config.Cfg.Http.ProxyUrl,
 		ReqPassthroughParams: []string{"req_data"},
 		PassthroughHeader:    getPassthroughHeaders(ctx, mak.Passthrough),
+		DisableReasoning:     mak.DisableReasoning,
 	}
 
 	if isLong {
@@ -207,6 +210,7 @@ func NewAdapterGoogle(ctx context.Context, mak *MAK, isLong bool) *google.Google
 		ProxyUrl:             config.Cfg.Http.ProxyUrl,
 		ReqPassthroughParams: []string{"req_data"},
 		PassthroughHeader:    getPassthroughHeaders(ctx, mak.Passthrough),
+		DisableReasoning:     mak.DisableReasoning,
 	}
 
 	if isLong {

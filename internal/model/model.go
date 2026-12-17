@@ -13,6 +13,7 @@ type Model struct {
 	TimeRules                []*common.TimeRule     `json:"time_rules,omitempty"`                  // 时段规则
 	Pricing                  common.Pricing         `json:"pricing,omitempty"`                     // 定价
 	IsEnableDataPassthrough  bool                   `json:"is_enable_data_passthrough,omitempty"`  // 是否启用数据透传
+	IsDisableReasoning       bool                   `json:"is_disable_reasoning,omitempty"`        // 是否关闭推理
 	ReqPassthroughParams     []string               `json:"req_passthrough_params,omitempty"`      // 请求透传参数
 	ReqHeaderPassthroughMode int                    `json:"req_header_passthrough_mode,omitempty"` // 请求头透传模式[1:全量, 2:指定]
 	ReqHeaderPassthroughList []string               `json:"req_header_passthrough_list,omitempty"` // 请求头透传白名单

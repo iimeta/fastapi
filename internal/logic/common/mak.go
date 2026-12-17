@@ -42,6 +42,7 @@ type MAK struct {
 	Group              *model.Group
 	GroupAttempt       *GroupAttempt         // 分组重试: 当前分组尝试
 	Passthrough        *EffectivePassthrough // 有效透传配置
+	DisableReasoning   bool                  // 是否关闭推理(Model 与 ModelAgent 同时开启才生效)
 }
 
 func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
@@ -361,6 +362,9 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 	}
 
 	mak.Passthrough = GetEffectivePassthrough(ctx, mak.ReqModel, mak.ModelAgent)
+
+	// 关闭推理: 与数据透传一致, 模型和模型代理同时开启才生效
+	mak.DisableReasoning = mak.ReqModel != nil && mak.ModelAgent != nil && mak.ReqModel.IsDisableReasoning && mak.ModelAgent.IsDisableReasoning
 
 	return nil
 }
