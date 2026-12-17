@@ -233,7 +233,7 @@ func beforeServeHook(r *ghttp.Request) {
 	r.SetCtx(ctx)
 	r.SetCtxVar(consts.HOST_KEY, r.GetHost())
 
-	logger.Infof(r.GetCtx(), "beforeServeHook ClientIp: %s, RemoteIp: %s, IsFile: %t, URI: %s", util.GetClientIp(r), r.GetRemoteIp(), r.IsFileRequest(), r.RequestURI)
+	logger.Infof(r.GetCtx(), "beforeServeHook ClientIps: %v, RemoteIp: %s, IsFile: %t, URI: %s", util.GetClientIps(r), r.GetRemoteIp(), r.IsFileRequest(), r.RequestURI)
 
 	r.Response.Header().Set(consts.FASTAPI_REQUEST_ID, gtrace.GetTraceID(ctx))
 
@@ -249,8 +249,8 @@ func beforeServeHook(r *ghttp.Request) {
 
 	// IP黑名单拦截所有请求
 	// 配置重新加载时会整体替换, 先取出再判断, 避免两次读取之间被替换为空
-	if ipBlacklist := config.Cfg.IpBlacklist; ipBlacklist != nil && util.IsIpBlacklisted(util.GetClientIp(r), ipBlacklist.Ips) {
-		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIp: %s, URI: %s", util.GetClientIp(r), r.RequestURI)
+	if ipBlacklist := config.Cfg.IpBlacklist; ipBlacklist != nil && util.IsIpBlacklisted(util.GetClientIps(r), ipBlacklist.Ips) {
+		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIps: %v, URI: %s", util.GetClientIps(r), r.RequestURI)
 		err := errors.Error(r.GetCtx(), errors.ERR_FORBIDDEN)
 		r.Response.Header().Set("Content-Type", "application/json")
 		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
@@ -260,7 +260,7 @@ func beforeServeHook(r *ghttp.Request) {
 
 func middleware(r *ghttp.Request) {
 
-	if config.Cfg.ServiceUnavailable.Open && !util.IpListContains(util.GetClientIp(r), config.Cfg.ServiceUnavailable.IpWhitelist) {
+	if config.Cfg.ServiceUnavailable.Open && !util.IpListContainsAll(util.GetClientIps(r), config.Cfg.ServiceUnavailable.IpWhitelist) {
 		err := errors.Error(r.GetCtx(), errors.ERR_SERVICE_UNAVAILABLE)
 		r.Response.Header().Set("Content-Type", "application/json")
 		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))

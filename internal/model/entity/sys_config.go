@@ -24,6 +24,7 @@ type SysConfig struct {
 	ModelAgentHealthCheckTask *common.ModelAgentHealthCheckTask `bson:"model_agent_health_check_task,omitempty"` // 模型代理健康检查任务
 	ModelAgentSessionKeep     *common.ModelAgentSessionKeep     `bson:"model_agent_session_keep,omitempty"`      // 会话保持
 	IpBlacklist               *common.IpBlacklist               `bson:"ip_blacklist,omitempty"`                  // IP黑名单
+	TrustedProxy              *common.TrustedProxy              `bson:"trusted_proxy,omitempty"`                 // 可信代理
 	ServiceUnavailable        *common.ServiceUnavailable        `bson:"service_unavailable,omitempty"`           // 暂停服务
 	GeneralApi                *common.GeneralApi                `bson:"general_api,omitempty"`                   // 通用API
 	Debug                     *common.Debug                     `bson:"debug,omitempty"`                         // 调试

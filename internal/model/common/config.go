@@ -247,6 +247,10 @@ type IpBlacklist struct {
 	Ips []string `bson:"ips" json:"ips"` // IP黑名单
 }
 
+type TrustedProxy struct {
+	Ips []string `bson:"ips" json:"ips"` // 可信代理
+}
+
 type ServiceUnavailable struct {
 	Open        bool     `bson:"open"         json:"open"`         // 开关
 	IpWhitelist []string `bson:"ip_whitelist" json:"ip_whitelist"` // IP白名单

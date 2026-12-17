@@ -3,6 +3,7 @@ package util
 import (
 	"context"
 	"net"
+	"net/http"
 	"strings"
 	"time"
 
@@ -62,15 +63,61 @@ func GetClientIpFromCtx(ctx context.Context) string {
 	return GetClientIp(g.RequestFromCtx(ctx))
 }
 
-// 获取真实客户端 IP.
-// RemoteIp 是 TCP 对端(末级反代/直连), 与反代是否同机无关.
-// X-Forwarded-For 左侧 hop 由客户端可控(伪造如 9.9.9.9), 代理追加在右侧;
-// 从右往左取第一个非本机、非 RemoteIp、非占位 IP(如 6.6.6.6/6.6.6.7) 的合法 IP.
+// 获取客户端 IP, 用于日志记录等, IP名单校验使用 GetClientIps
 func GetClientIp(r *ghttp.Request) string {
+
+	if ips := GetClientIps(r); len(ips) > 0 {
+		return ips[0]
+	}
+
+	return ""
+}
+
+// 获取客户端候选 IP, 用于IP名单校验, 仅可信代理的转发头有效, X-Forwarded-For 与 X-Real-IP 不一致时都作为候选
+func GetClientIps(r *ghttp.Request) []string {
+
 	if r == nil {
+		return nil
+	}
+
+	return resolveClientIps(r.GetRemoteIp(), forwardedForHeader(r.Header), realIpHeader(r.Header), getTrustedProxyRules())
+}
+
+// 从请求上下文获取客户端候选 IP
+func GetClientIpsFromCtx(ctx context.Context) []string {
+
+	if ctx == nil {
+		return nil
+	}
+
+	return GetClientIps(g.RequestFromCtx(ctx))
+}
+
+// 合并所有 X-Forwarded-For 请求头. 部分代理(如 HAProxy option forwardfor)会新增一行而不是追加到已有请求头,
+// Header.Get 只取第一行, 取到的是客户端伪造的值, 因此按顺序合并后再从右往左解析.
+func forwardedForHeader(header http.Header) string {
+	return strings.Join(header.Values("X-Forwarded-For"), ",")
+}
+
+// 取最后一个 X-Real-IP 请求头, 存在多个时最后一个才是离服务最近的代理添加的, 前面的可能由客户端伪造.
+func realIpHeader(header http.Header) string {
+
+	values := header.Values("X-Real-IP")
+	if len(values) == 0 {
 		return ""
 	}
-	return resolveClientIp(r.GetRemoteIp(), r.Header.Get("X-Forwarded-For"), r.Header.Get("X-Real-IP"))
+
+	return values[len(values)-1]
+}
+
+// 获取可信代理规则, 未配置时仅信任回环地址和本机IP
+func getTrustedProxyRules() []*ipRule {
+
+	if cfg := config.Cfg; cfg != nil && cfg.SysConfig != nil && cfg.TrustedProxy != nil {
+		return trustedProxyCache.get(cfg.TrustedProxy.Ips)
+	}
+
+	return nil
 }
 
 // 判断是否为本机地址(回环或本机网卡 IP).
@@ -105,67 +152,85 @@ func IsLocalIp(ipStr string) bool {
 	return false
 }
 
-func resolveClientIp(remoteIp, xForwardedFor, xRealIP string) string {
+func resolveClientIps(remoteIp, xForwardedFor, xRealIP string, trustedProxies []*ipRule) []string {
 
-	remoteIp = formatIP(parseForwardedIP(remoteIp))
-
-	if ip := clientIPFromForwarded(xForwardedFor, remoteIp); ip != "" {
-		return ip
+	remote := parseForwardedIP(remoteIp)
+	if remote == nil {
+		return nil
 	}
 
-	if ip := formatIP(parseForwardedIP(xRealIP)); ip != "" && !isForwardedHop(ip, remoteIp) {
-		return ip
+	// TCP 对端不是可信代理时, 转发头可由客户端任意伪造, 一律忽略
+	if !isTrustedProxy(remote, trustedProxies) {
+		return []string{formatIP(remote)}
 	}
 
-	return remoteIp
+	forwarded := clientIpFromForwarded(xForwardedFor, trustedProxies)
+	realIp := parseForwardedIP(xRealIP)
+
+	// 值为可信代理时不是客户端IP, 以另一个请求头为准
+	forwardedIsClient := forwarded != nil && !isTrustedProxy(forwarded, trustedProxies)
+	realIpIsClient := realIp != nil && !isTrustedProxy(realIp, trustedProxies)
+
+	switch {
+	case forwardedIsClient && realIpIsClient:
+		if forwarded.Equal(realIp) {
+			return []string{formatIP(forwarded)}
+		}
+		// 不一致时无法判断哪个是伪造的, 都作为候选
+		return []string{formatIP(forwarded), formatIP(realIp)}
+	case forwardedIsClient:
+		return []string{formatIP(forwarded)}
+	case realIpIsClient:
+		return []string{formatIP(realIp)}
+	case forwarded != nil:
+		// 全部为可信代理, 如本机经反代访问
+		return []string{formatIP(forwarded)}
+	case realIp != nil:
+		return []string{formatIP(realIp)}
+	}
+
+	return []string{formatIP(remote)}
 }
 
-func clientIPFromForwarded(xForwardedFor, remoteIp string) string {
+// 从右往左跳过可信代理, 返回第一个不可信的 IP.
+// 遇到非法值即停止, 其左侧内容不可信, 返回已确认的最远一跳; 全部都是可信代理时返回最左侧的 IP.
+func clientIpFromForwarded(xForwardedFor string, trustedProxies []*ipRule) net.IP {
 
-	xForwardedFor = strings.TrimSpace(xForwardedFor)
-	if xForwardedFor == "" || strings.EqualFold(xForwardedFor, "unknown") {
-		return ""
-	}
-
+	var clientIp net.IP
 	parts := strings.Split(xForwardedFor, ",")
+
 	for i := len(parts) - 1; i >= 0; i-- {
 
-		ip := formatIP(parseForwardedIP(parts[i]))
-		if ip == "" || isForwardedHop(ip, remoteIp) {
-			continue
+		ip := parseForwardedIP(parts[i])
+		if ip == nil {
+			break
 		}
 
-		return ip
+		clientIp = ip
+
+		if !isTrustedProxy(ip, trustedProxies) {
+			break
+		}
 	}
 
-	return ""
+	return clientIp
 }
 
-// 本机反代、回环、占位 IP、以及 TCP 对端自身, 都不是客户端.
-func isForwardedHop(ip, remoteIp string) bool {
+// 判断是否为可信代理, 回环地址和本机网卡 IP 始终可信, 其余按可信代理配置判断.
+func isTrustedProxy(ip net.IP, trustedProxies []*ipRule) bool {
 
-	if ip == "" {
-		return true
+	if ip == nil {
+		return false
 	}
 
-	if remoteIp != "" && ip == remoteIp {
-		return true
+	ip16 := ip.To16()
+	for _, rule := range trustedProxies {
+		if rule.contains(ip16) {
+			return true
+		}
 	}
 
-	parsed := parseForwardedIP(ip)
-	if parsed == nil {
-		return true
-	}
-
-	if parsed.IsLoopback() || parsed.IsUnspecified() || parsed.IsLinkLocalUnicast() {
-		return true
-	}
-
-	if isPlaceholderClientIP(parsed) {
-		return true
-	}
-
-	return IsLocalIp(ip)
+	return IsLocalIp(ip.String())
 }
 
 func parseForwardedIP(s string) net.IP {
@@ -201,13 +266,3 @@ func formatIP(ip net.IP) string {
 
 	return ip.String()
 }
-
-func isPlaceholderClientIP(ip net.IP) bool {
-	return ip != nil && placeholderClientNet.Contains(ip)
-}
-
-// 常见伪造/占位客户端 IP, 出现在转发头里时不当作真实客户端.
-var placeholderClientNet = func() *net.IPNet {
-	_, ipNet, _ := net.ParseCIDR("6.6.6.0/24")
-	return ipNet
-}()

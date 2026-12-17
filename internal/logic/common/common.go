@@ -224,25 +224,21 @@ func IsMaxRetry(agentTotal, retry int) bool {
 	return false
 }
 
+// 应用和密钥各自调用一次, 两层都通过才放行, 某一层白名单包含 0.0.0.0 只放开该层.
 func CheckIp(ctx context.Context, ipWhitelist, ipBlacklist []string) error {
-	return checkIp(util.GetClientIpFromCtx(ctx), ipWhitelist, ipBlacklist)
+	return checkIp(util.GetClientIpsFromCtx(ctx), ipWhitelist, ipBlacklist)
 }
 
-func checkIp(clientIp string, ipWhitelist, ipBlacklist []string) error {
+func checkIp(clientIps []string, ipWhitelist, ipBlacklist []string) error {
 
-	// 仅真实 clientIp 为本机时放行, RemoteIp 为本机只说明经过本机反代, 不能作为放行依据.
-	if util.IsLocalIp(clientIp) {
-		return nil
-	}
-
-	// 格式不正确的规则忽略, 不影响其它规则的判断
-	if util.IpListContains(clientIp, ipBlacklist) {
+	// 候选IP任一命中黑名单即拦截
+	if util.IpListContainsAny(clientIps, ipBlacklist) {
 		return errors.ERR_FORBIDDEN
 	}
 
-	// 白名单已配置时, 仅允许白名单中的IP, 规则均无效时同样拒绝, 避免误配置后放开所有IP
-	if util.HasIpList(ipWhitelist) && !util.IsIpWhitelisted(clientIp, ipWhitelist) {
-		return errors.NewError(403, "fastapi_error", fmt.Sprintf("IP: %s Forbidden.", clientIp), "fastapi_error", nil)
+	// 白名单已配置时, 候选IP需全部在白名单中
+	if util.HasIpList(ipWhitelist) && !util.IsIpWhitelisted(clientIps, ipWhitelist) {
+		return errors.NewError(403, "fastapi_error", fmt.Sprintf("IP: %s Forbidden.", strings.Join(clientIps, ", ")), "fastapi_error", nil)
 	}
 
 	return nil
