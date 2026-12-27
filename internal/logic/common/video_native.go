@@ -31,12 +31,13 @@ func (e *VideoNativeError) Error() string {
 
 // VideoNative 厂商官方视频接口的路径和错误格式
 type VideoNative struct {
-	Provider     string
-	Match        func(path string) bool                             // 是否为该厂商的官方视频接口
-	Codes        map[int]string                                     // 网关自身错误按状态码对应的官方错误码
-	NotFoundCode string                                             // 任务不存在时的官方错误码
-	Parse        func(body []byte) *VideoNativeError                // 解析上游错误响应体
-	Body         func(ctx context.Context, e *VideoNativeError) any // 组装官方错误响应体
+	Provider       string
+	Match          func(path string) bool                             // 是否为该厂商的官方视频接口
+	Codes          map[int]string                                     // 网关自身错误按状态码对应的官方错误码
+	NotFoundCode   string                                             // 任务不存在时的官方错误码
+	NotFoundStatus int                                                // 任务不存在时的官方状态码, 默认 404
+	Parse          func(body []byte) *VideoNativeError                // 解析上游错误响应体
+	Body           func(ctx context.Context, e *VideoNativeError) any // 组装官方错误响应体
 }
 
 var videoNatives = []*VideoNative{
@@ -119,6 +120,86 @@ var videoNatives = []*VideoNative{
 			}
 		},
 	},
+	{
+		// 查询接口 /v1/videos/{request_id} 与 OpenAI 格式共用路径, 不在这里处理
+		Provider: sconsts.PROVIDER_X,
+		Match: func(path string) bool {
+			return path == "/v1/videos/generations" || strings.HasPrefix(path, "/v1/videos/generations/")
+		},
+		Codes: map[int]string{
+			http.StatusBadRequest:      "invalid_argument",
+			http.StatusUnauthorized:    "unauthenticated",
+			http.StatusForbidden:       "permission_denied",
+			http.StatusNotFound:        "not_found",
+			http.StatusTooManyRequests: "resource_exhausted",
+		},
+		NotFoundCode: "not_found",
+		Parse: func(body []byte) *VideoNativeError {
+
+			j := gjson.New(body)
+
+			// 错误信息可能是字符串, 也可能是 {code, message}
+			if message := j.Get("error.message").String(); message != "" {
+				return &VideoNativeError{Code: j.Get("error.code").String(), Message: message}
+			}
+
+			e := &VideoNativeError{Code: j.Get("code").String()}
+			e.Message, _ = j.Get("error").Val().(string)
+
+			return e
+		},
+		Body: func(ctx context.Context, e *VideoNativeError) any {
+
+			if e.Code == "" {
+				e.Code = "internal_error"
+			}
+
+			return map[string]any{
+				"code":  e.Code,
+				"error": e.Message,
+			}
+		},
+	},
+	{
+		Provider: sconsts.PROVIDER_MINIMAX,
+		Match: func(path string) bool {
+			return path == "/v2/video_generation" || strings.HasPrefix(path, "/v2/query/video_generation")
+		},
+		Codes: map[int]string{
+			http.StatusBadRequest:          "bad_request_error",
+			http.StatusUnauthorized:        "authorized_error",
+			http.StatusPaymentRequired:     "insufficient_balance_error",
+			http.StatusForbidden:           "authorized_error",
+			http.StatusNotFound:            "bad_request_error",
+			http.StatusUnprocessableEntity: "unprocessable_entity_error",
+			http.StatusTooManyRequests:     "rate_limit_error",
+		},
+		NotFoundCode:   "bad_request_error",
+		NotFoundStatus: http.StatusBadRequest,
+		Parse: func(body []byte) *VideoNativeError {
+			j := gjson.New(body)
+			return &VideoNativeError{
+				Code:    j.Get("error.type").String(),
+				Message: j.Get("error.message").String(),
+			}
+		},
+		Body: func(ctx context.Context, e *VideoNativeError) any {
+
+			if e.Code == "" {
+				e.Code = "server_error"
+			}
+
+			return map[string]any{
+				"type": "error",
+				"error": map[string]any{
+					"type":      e.Code,
+					"message":   e.Message,
+					"http_code": gconv.String(e.Status),
+				},
+				"request_id": gtrace.GetTraceID(ctx),
+			}
+		},
+	},
 }
 
 func getVideoNative(path string) *VideoNative {
@@ -175,12 +256,14 @@ func (n *VideoNative) convError(ctx context.Context, err error) *VideoNativeErro
 
 		e := errors.Error(ctx, fastApiError.(error))
 
-		code := n.Codes[e.Status()]
+		status, code := e.Status(), n.Codes[e.Status()]
 		if gconv.String(fastApiError.ErrCode()) == consts.VIDEO_TASK_NOT_FOUND {
-			code = n.NotFoundCode
+			if code = n.NotFoundCode; n.NotFoundStatus != 0 {
+				status = n.NotFoundStatus
+			}
 		}
 
-		return &VideoNativeError{Status: e.Status(), Code: code, Message: e.ErrMessage()}
+		return &VideoNativeError{Status: status, Code: code, Message: e.ErrMessage()}
 	}
 
 	message := "The service is temporarily unavailable, please try again later."

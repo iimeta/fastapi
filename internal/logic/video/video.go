@@ -422,6 +422,11 @@ func (s *sVideo) Retrieve(ctx context.Context, params *v1.RetrieveReq) (response
 
 	mak.InitTaskMAK(ctx, taskVideo)
 
+	// 该路径也是 xAI 官方的查询接口, 官方格式创建的任务按官方格式返回
+	if taskVideo.Format == consts.VIDEO_FORMAT_OFFICIAL && taskVideo.ProviderCode == sconsts.PROVIDER_X {
+		return common.XAIVideoResponse(ctx, taskVideo), nil
+	}
+
 	// 失败任务的错误信息按 errors.ShieldError 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回
 	if taskVideo.Error != nil {
 		taskVideo.Error.Code, taskVideo.Error.Message = errors.ShieldError(ctx, taskVideo.Error.Code, taskVideo.Error.Message)

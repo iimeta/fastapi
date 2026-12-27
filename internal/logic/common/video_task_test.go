@@ -15,11 +15,13 @@ import (
 	"github.com/gogf/gf/v2/encoding/gjson"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	serrors "github.com/iimeta/fastapi-sdk/v2/errors"
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/errors"
 	"github.com/iimeta/fastapi/v2/internal/model"
 	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
 	"github.com/iimeta/fastapi/v2/internal/model/entity"
+	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 func initTestConfig() {
@@ -111,6 +113,30 @@ func TestVideoNativeError(t *testing.T) {
 			name: "提交结果不明要告诉客户端", provider: sconsts.PROVIDER_BAILIAN,
 			err: &SubmitUnknownError{Err: errors.New("dial 10.0.0.1 timeout")}, status: 500, code: "InternalError", codePath: "code", contains: "may or may not have been created", excludes: "10.0.0.1",
 		},
+		{
+			name: "xAI 参数错误原样返回", provider: sconsts.PROVIDER_X,
+			err:    serrors.NewUpstreamError(400, nil, []byte(`{"code":"invalid-argument","error":"duration must be between 1 and 15"}`), errors.New("x")),
+			status: 400, code: "invalid-argument", codePath: "code", contains: `"error":"duration must`,
+		},
+		{
+			name: "xAI 任务失败对象", provider: sconsts.PROVIDER_X,
+			err:    serrors.NewUpstreamError(400, nil, []byte(`{"status":"failed","error":{"code":"imagine:video:input-moderated","message":"moderated"},"usage":{"cost_in_usd_ticks":500000000}}`), errors.New("x")),
+			status: 400, code: "imagine:video:input-moderated", codePath: "code", contains: "moderated", excludes: "ticks",
+		},
+		{
+			name: "MiniMax 余额不足不外露账号信息", provider: sconsts.PROVIDER_MINIMAX,
+			err:    serrors.NewUpstreamError(402, nil, []byte(`{"type":"error","error":{"type":"insufficient_balance_error","message":"group 210000 has no balance","http_code":"402"},"request_id":"up-1"}`), errors.New("x")),
+			status: 402, code: "insufficient_balance_error", codePath: "error.type", excludes: "210000",
+		},
+		{
+			name: "MiniMax 参数错误", provider: sconsts.PROVIDER_MINIMAX,
+			err:    serrors.NewUpstreamError(422, nil, []byte(`{"type":"error","error":{"type":"unprocessable_entity_error","message":"sensitive input","http_code":"422"},"request_id":"up-1"}`), errors.New("x")),
+			status: 422, code: "unprocessable_entity_error", codePath: "error.type", contains: `"http_code":"422"`, excludes: "up-1",
+		},
+		{
+			name: "MiniMax 任务不存在", provider: sconsts.PROVIDER_MINIMAX,
+			err: NewVideoTaskNotFound("video_1"), status: 400, code: "bad_request_error", codePath: "error.type", contains: "video_1",
+		},
 	}
 
 	for _, tt := range tests {
@@ -145,7 +171,11 @@ func TestGetVideoNative(t *testing.T) {
 		"/api/v1/tasks/video_1/cancel":                           sconsts.PROVIDER_BAILIAN,
 		"/api/v3/images/generations":                             "",
 		"/api/v1/services/aigc/multimodal-generation/generation": "",
-		"/v1/videos": "",
+		"/v1/videos/generations":                                 sconsts.PROVIDER_X,
+		"/v2/video_generation":                                   sconsts.PROVIDER_MINIMAX,
+		"/v2/query/video_generation/video_1":                     sconsts.PROVIDER_MINIMAX,
+		"/v1/videos":                                             "",
+		"/v1/videos/video_1":                                     "",
 	} {
 		got := ""
 		if native := getVideoNative(path); native != nil {
@@ -180,5 +210,68 @@ func TestHideUpstreamCost(t *testing.T) {
 
 	if got := string(HideUpstreamCost(data)); got != string(data) {
 		t.Fatalf("got %s", got)
+	}
+}
+
+func TestSplitVideoCallback(t *testing.T) {
+
+	plain := `{ "model":"m", "unknown": 1.0 }`
+	if body, callbackUrl, err := SplitVideoCallback([]byte(plain)); err != nil || callbackUrl != "" || string(body) != plain {
+		t.Fatalf("body: %s, err: %v", body, err)
+	}
+
+	body, callbackUrl, err := SplitVideoCallback([]byte(`{"callback_url":"https://a.com/cb","seed":9007199254740993}`))
+	if err != nil || callbackUrl != "https://a.com/cb" || string(body) != `{"seed":9007199254740993}` {
+		t.Fatalf("body: %s, callback: %s, err: %v", body, callbackUrl, err)
+	}
+
+	for _, invalid := range []string{`[]`, `{"callback_url":1}`} {
+		if _, _, err = SplitVideoCallback([]byte(invalid)); err == nil {
+			t.Errorf("%s must be rejected", invalid)
+		}
+	}
+
+	if !IsHttpUrl("https://a.com/cb") || IsHttpUrl("ftp://a.com") || IsHttpUrl("a.com") {
+		t.Error("IsHttpUrl")
+	}
+}
+
+func TestXAIVideoResponse(t *testing.T) {
+
+	initTestConfig()
+	config.Cfg.VideoTask = &mcommon.VideoTask{}
+
+	tests := []struct {
+		name string
+		task entity.TaskVideo
+		want string
+	}{
+		{
+			name: "刚创建", task: entity.TaskVideo{Status: "queued", ResponseData: map[string]any{"request_id": "up-1"}},
+			want: `{"model":"public","progress":0,"request_id":"video_1","status":"pending"}`,
+		},
+		{
+			name: "完成时保留官方字段并隐藏成本",
+			task: entity.TaskVideo{Status: "completed", VideoUrl: "https://cdn/v.mp4", ResponseData: map[string]any{
+				"status": "done", "model": "ep-1", "progress": 100, "usage": map[string]any{"cost_in_usd_ticks": 5},
+				"video": bson.D{{Key: "url", Value: "https://up/v.mp4"}, {Key: "duration", Value: 6}, {Key: "respect_moderation", Value: true}},
+			}},
+			want: `{"model":"public","progress":100,"request_id":"video_1","status":"done","usage":{},"video":{"duration":6,"respect_moderation":true,"url":"https://cdn/v.mp4"}}`,
+		},
+		{
+			name: "失败原因原样返回",
+			task: entity.TaskVideo{Status: "failed", Error: &smodel.VideoError{Code: "invalid_argument", Message: "bad image"}, ResponseData: map[string]any{"status": "failed", "error": bson.D{{Key: "code", Value: "invalid_argument"}}}},
+			want: `{"error":{"code":"invalid_argument","message":"bad image"},"model":"public","request_id":"video_1","status":"failed"}`,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.task.VideoId, tt.task.Model = "video_1", "public"
+			got, _ := json.Marshal(XAIVideoResponse(context.Background(), &tt.task))
+			if string(got) != tt.want {
+				t.Fatalf("got  %s\nwant %s", got, tt.want)
+			}
+		})
 	}
 }
