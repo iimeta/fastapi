@@ -434,7 +434,9 @@ func (s *sLog) Text(ctx context.Context, textLog model.LogText, retry ...int) {
 		}
 
 		if len(retry) == 10 {
-			panic(err)
+			// 异步写日志失败不能影响网关运行, 用链路ID在运行日志中定位
+			logger.Errorf(ctx, "sLog Text retry exhausted, log lost, error: %v", err)
+			return
 		}
 
 		retry = append(retry, 1)
@@ -620,7 +622,9 @@ func (s *sLog) Image(ctx context.Context, imageLog model.LogImage, retry ...int)
 		}
 
 		if len(retry) == 10 {
-			panic(err)
+			// 异步写日志失败不能影响网关运行, 用链路ID在运行日志中定位
+			logger.Errorf(ctx, "sLog Image retry exhausted, log lost, error: %v", err)
+			return
 		}
 
 		retry = append(retry, 1)
@@ -775,7 +779,9 @@ func (s *sLog) Audio(ctx context.Context, audioLog model.LogAudio, retry ...int)
 		}
 
 		if len(retry) == 10 {
-			panic(err)
+			// 异步写日志失败不能影响网关运行, 用链路ID在运行日志中定位
+			logger.Errorf(ctx, "sLog Audio retry exhausted, log lost, error: %v", err)
+			return
 		}
 
 		retry = append(retry, 1)
@@ -931,7 +937,9 @@ func (s *sLog) Video(ctx context.Context, videoLog model.LogVideo, retry ...int)
 		}
 
 		if len(retry) == 10 {
-			panic(err)
+			// 异步写日志失败不能影响网关运行, 用链路ID在运行日志中定位
+			logger.Errorf(ctx, "sLog Video retry exhausted, log lost, error: %v", err)
+			return
 		}
 
 		retry = append(retry, 1)
@@ -1087,7 +1095,9 @@ func (s *sLog) File(ctx context.Context, fileLog model.LogFile, retry ...int) {
 		}
 
 		if len(retry) == 10 {
-			panic(err)
+			// 异步写日志失败不能影响网关运行, 用链路ID在运行日志中定位
+			logger.Errorf(ctx, "sLog File retry exhausted, log lost, error: %v", err)
+			return
 		}
 
 		retry = append(retry, 1)
@@ -1243,7 +1253,9 @@ func (s *sLog) Batch(ctx context.Context, batchLog model.LogBatch, retry ...int)
 		}
 
 		if len(retry) == 10 {
-			panic(err)
+			// 异步写日志失败不能影响网关运行, 用链路ID在运行日志中定位
+			logger.Errorf(ctx, "sLog Batch retry exhausted, log lost, error: %v", err)
+			return
 		}
 
 		retry = append(retry, 1)
@@ -1402,7 +1414,9 @@ func (s *sLog) General(ctx context.Context, generalLog model.LogGeneral, retry .
 		}
 
 		if len(retry) == 10 {
-			panic(err)
+			// 异步写日志失败不能影响网关运行, 用链路ID在运行日志中定位
+			logger.Errorf(ctx, "sLog General retry exhausted, log lost, error: %v", err)
+			return
 		}
 
 		retry = append(retry, 1)

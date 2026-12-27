@@ -263,7 +263,6 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 
 			}); err != nil {
 				logger.Error(ctx, err)
-				panic(err)
 			}
 		}
 	}()
