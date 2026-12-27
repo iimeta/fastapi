@@ -23,6 +23,7 @@ import (
 	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
+	"github.com/iimeta/fastapi/v2/utility/sse"
 	"github.com/iimeta/fastapi/v2/utility/util"
 )
 
@@ -576,6 +577,13 @@ func (s *sGoogle) CompletionsStream(ctx context.Context, request *ghttp.Request,
 
 	defer close(response)
 
+	// 中途失败时写出协议规定的错误, 重试的由重试的那次请求写出
+	defer func() {
+		if err != nil && retryInfo == nil {
+			common.WriteStreamError(ctx, err, sse.GoogleError)
+		}
+	}()
+
 	for {
 
 		res := <-response
@@ -649,6 +657,11 @@ func (s *sGoogle) CompletionsStream(ctx context.Context, request *ghttp.Request,
 			service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
 
 			isRetry, isDisabled := common.IsNeedRetry(err)
+
+			// 已向客户端输出过内容, 不再重试, 避免重复输出
+			if common.IsResponseStarted(request) {
+				isRetry = false
+			}
 
 			if isDisabled {
 				// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
