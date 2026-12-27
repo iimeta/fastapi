@@ -47,6 +47,7 @@ type AfterHandler struct {
 	Usage                  *smodel.Usage
 	Error                  error
 	RetryInfo              *Retry
+	IsBillFailed           bool // 失败时仍计费
 	Spend                  Spend
 	IsSmartMatch           bool
 	ConnTime               int64

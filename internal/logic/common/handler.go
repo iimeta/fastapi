@@ -69,7 +69,7 @@ func AfterHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 
 func textHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 
-	if after.RetryInfo == nil && (after.Error == nil || IsBillableAborted(after.Error, after.Usage)) {
+	if after.RetryInfo == nil && (after.Error == nil || after.IsBillFailed || IsBillableAborted(after.Error, after.Usage)) {
 
 		if after.ServiceTier == "" {
 			after.ServiceTier = after.ChatCompletionRes.ServiceTier
@@ -188,7 +188,7 @@ func imageHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 	// 流式生图已返回最终图像, 超时中止也需计费
 	isBillableAborted := IsBillableAborted(after.Error, after.Usage, after.ImageOutputCount > 0)
 
-	if after.RetryInfo == nil && (after.Error == nil || isBillableAborted) {
+	if after.RetryInfo == nil && (after.Error == nil || after.IsBillFailed || isBillableAborted) {
 
 		billingData := &mcommon.BillingData{
 			ImageGenerationRequest: after.ImageGenerationRequest,

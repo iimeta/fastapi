@@ -27,6 +27,7 @@ import (
 	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
+	"github.com/iimeta/fastapi/v2/utility/sse"
 	"github.com/iimeta/fastapi/v2/utility/util"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -308,6 +309,7 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 		imageExpiresAt  int64
 		storedImageData []smodel.ImageResponseData
 		responseHeaders map[string][]string
+		isBillFailed    bool
 	)
 
 	params.Stream = true
@@ -325,6 +327,7 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 					Usage:             usage,
 					Error:             err,
 					RetryInfo:         retryInfo,
+					IsBillFailed:      isBillFailed,
 					ConnTime:          connTime,
 					Duration:          duration,
 					TotalTime:         totalTime,
@@ -503,6 +506,19 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 
 	defer close(response)
 
+	// 中途失败时写出协议规定的错误, 重试的由重试的那次请求写出
+	defer func() {
+		if err != nil && retryInfo == nil {
+			if common.WriteStreamError(ctx, err, sse.InteractionError) {
+				if err := util.SSEServer(ctx, "[DONE]", "done"); err != nil {
+					logger.Error(ctx, err)
+				}
+			}
+		}
+	}()
+
+	isCompleted := false
+
 	for {
 
 		res := <-response
@@ -520,14 +536,30 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 		if res.Err != nil {
 
 			if errors.Is(res.Err, io.EOF) {
+
+				// 正常完成时补回结束标记, 内容已全部输出, 写出失败不影响结果
+				if isCompleted {
+					if err := util.SSEServer(ctx, "[DONE]", "done"); err != nil {
+						logger.Error(ctx, err)
+					}
+				}
+
 				return nil
 			}
 
 			err = res.Err
 
+			// 该接口的中途失败一直按成功计费, 这里只修正日志状态, 计费保持不变
+			isBillFailed = true
+
 			service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
 
 			isRetry, isDisabled := common.IsNeedRetry(err)
+
+			// 已向客户端输出过内容, 不再重试, 避免重复输出
+			if common.IsResponseStarted(request) {
+				isRetry = false
+			}
 
 			if isDisabled {
 				// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
@@ -579,9 +611,6 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 							}
 						}
 
-						if err = writeInteractionStreamError(ctx, res, err); err != nil {
-							logger.Error(ctx, err)
-						}
 						return err
 					}
 				}
@@ -596,9 +625,6 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 				return s.InteractionsStream(g.RequestFromCtx(ctx).GetCtx(), request, fallbackModelAgent, fallbackModel, append(retry, 1)...)
 			}
 
-			if err = writeInteractionStreamError(ctx, res, err); err != nil {
-				logger.Error(ctx, err)
-			}
 			return err
 		}
 
@@ -670,6 +696,10 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 		if err = util.SSEServer(ctx, string(res.ResponseBytes), eventName); err != nil {
 			logger.Error(ctx, err)
 			return err
+		}
+
+		if strings.HasPrefix(eventName, "interaction.complete") {
+			isCompleted = true
 		}
 	}
 }
@@ -1034,28 +1064,6 @@ func convInteractionBytesToChat(data []byte, modelName string) (smodel.ChatCompl
 	}
 
 	return response, nil
-}
-
-func writeInteractionStreamError(ctx context.Context, res *smodel.GoogleInteractionRes, streamErr error) error {
-
-	if res == nil {
-		return streamErr
-	}
-
-	event := res.SSEEvent
-	if event == "" {
-		event = res.EventType
-	}
-	if event == "" {
-		event = "error"
-	}
-
-	if len(res.ResponseBytes) > 0 {
-		return util.SSEServer(ctx, string(res.ResponseBytes), event)
-	}
-
-	apiErr := errors.Error(ctx, streamErr)
-	return util.SSEServer(ctx, gjson.MustEncodeString(apiErr), event)
 }
 
 func firstNonEmptyString(values ...string) string {
