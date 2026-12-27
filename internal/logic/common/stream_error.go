@@ -70,6 +70,11 @@ func IsBillStreamFailed(ctx context.Context, streamErr error, usage *smodel.Usag
 		return false
 	}
 
+	// 没有向客户端输出过任何内容, 返回的是HTTP错误, 不计费
+	if !IsResponseStarted(g.RequestFromCtx(ctx)) {
+		return false
+	}
+
 	switch config.Cfg.Base.StreamFailedBillingRule {
 	case 2:
 		return false
