@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
+	serrors "github.com/iimeta/fastapi-sdk/v2/errors"
 	sggoogle "github.com/iimeta/fastapi-sdk/v2/google"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/internal/consts"
@@ -310,6 +312,8 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 		storedImageData []smodel.ImageResponseData
 		responseHeaders map[string][]string
 		isBillFailed    bool
+		isEnd           bool   // 是否已收到终态数据
+		failedEvent     []byte // 状态为 failed 的完成事件
 	)
 
 	params.Stream = true
@@ -509,15 +513,19 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 	// 中途失败时写出协议规定的错误, 重试的由重试的那次请求写出
 	defer func() {
 		if err != nil && retryInfo == nil {
-			if common.WriteStreamError(ctx, err, sse.InteractionError) {
+			isBillFailed = common.IsBillStreamFailed(ctx, err, usage)
+			if common.WriteStreamError(ctx, err, func(e sse.Error) (data, event string) {
+				if failedEvent != nil {
+					return string(sse.ReplaceInteractionError(failedEvent, e)), "interaction.completed"
+				}
+				return sse.InteractionError(e)
+			}) {
 				if err := util.SSEServer(ctx, "[DONE]", "done"); err != nil {
 					logger.Error(ctx, err)
 				}
 			}
 		}
 	}()
-
-	isCompleted := false
 
 	for {
 
@@ -533,12 +541,26 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 			responseHeaders = res.ResponseHeaders
 		}
 
+		if failed := sse.InteractionFailed(res.ResponseBytes); res.Err == nil && failed != nil {
+
+			failedEvent = res.ResponseBytes
+
+			if chatRes, convErr := convInteractionBytesToChat(res.ResponseBytes, mak.RealModel.Model); convErr == nil && chatRes.Usage != nil {
+				usage = chatRes.Usage
+			}
+
+			res.Err = serrors.NewApiError(http.StatusInternalServerError, failed.Code, failed.Message, "api_error", "")
+		}
+
+		isEnd = isEnd || sse.IsEnd(res.ResponseBytes)
+		res.Err = common.CheckStreamEnd(res.Err, isEnd)
+
 		if res.Err != nil {
 
 			if errors.Is(res.Err, io.EOF) {
 
 				// 正常完成时补回结束标记, 内容已全部输出, 写出失败不影响结果
-				if isCompleted {
+				if isEnd {
 					if err := util.SSEServer(ctx, "[DONE]", "done"); err != nil {
 						logger.Error(ctx, err)
 					}
@@ -547,10 +569,8 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 				return nil
 			}
 
-			err = res.Err
-
-			// 该接口的中途失败一直按成功计费, 这里只修正日志状态, 计费保持不变
-			isBillFailed = true
+			// 该接口的中途失败原来都记为成功, 是否计费由配置决定
+			err = serrors.NewStreamError(res.Err)
 
 			service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
 
@@ -696,10 +716,6 @@ func (s *sGoogle) InteractionsStream(ctx context.Context, request *ghttp.Request
 		if err = util.SSEServer(ctx, string(res.ResponseBytes), eventName); err != nil {
 			logger.Error(ctx, err)
 			return err
-		}
-
-		if strings.HasPrefix(eventName, "interaction.complete") {
-			isCompleted = true
 		}
 	}
 }

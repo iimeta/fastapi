@@ -376,6 +376,8 @@ func (s *sGoogle) CompletionsStream(ctx context.Context, request *ghttp.Request,
 		totalTime       int64
 		usage           *smodel.Usage
 		retryInfo       *mcommon.Retry
+		isBillFailed    bool
+		isEnd           bool // 是否已收到终态数据
 		attempt         *common.AttemptLog
 		imageFilePaths  []string
 		imageExpiresAt  int64
@@ -397,6 +399,7 @@ func (s *sGoogle) CompletionsStream(ctx context.Context, request *ghttp.Request,
 					Usage:             usage,
 					Error:             err,
 					RetryInfo:         retryInfo,
+					IsBillFailed:      isBillFailed,
 					ConnTime:          connTime,
 					Duration:          duration,
 					TotalTime:         totalTime,
@@ -580,6 +583,7 @@ func (s *sGoogle) CompletionsStream(ctx context.Context, request *ghttp.Request,
 	// 中途失败时写出协议规定的错误, 重试的由重试的那次请求写出
 	defer func() {
 		if err != nil && retryInfo == nil {
+			isBillFailed = common.IsBillStreamFailed(ctx, err, usage)
 			common.WriteStreamError(ctx, err, sse.GoogleError)
 		}
 	}()
@@ -644,6 +648,9 @@ func (s *sGoogle) CompletionsStream(ctx context.Context, request *ghttp.Request,
 		connTime = response.ConnTime
 		duration = response.Duration
 		totalTime = response.TotalTime
+
+		isEnd = isEnd || sse.IsEnd(response.ResponseBytes)
+		response.Error = common.CheckStreamEnd(response.Error, isEnd)
 
 		if response.Error != nil {
 

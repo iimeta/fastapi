@@ -226,15 +226,17 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 			FallbackModelAgent: fallbackModelAgent,
 			FallbackModel:      fallbackModel,
 		}
-		completion  string
-		msgId       string
-		serviceTier string
-		connTime    int64
-		duration    int64
-		totalTime   int64
-		usage       *smodel.Usage
-		retryInfo   *mcommon.Retry
-		attempt     *common.AttemptLog
+		completion   string
+		msgId        string
+		serviceTier  string
+		connTime     int64
+		duration     int64
+		totalTime    int64
+		usage        *smodel.Usage
+		retryInfo    *mcommon.Retry
+		isBillFailed bool
+		isEnd        bool // 是否已收到终态数据
+		attempt      *common.AttemptLog
 	)
 
 	defer func() {
@@ -251,6 +253,7 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 					Usage:             usage,
 					Error:             err,
 					RetryInfo:         retryInfo,
+					IsBillFailed:      isBillFailed,
 					ConnTime:          connTime,
 					Duration:          duration,
 					TotalTime:         totalTime,
@@ -432,6 +435,7 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 	// 中途失败时写出协议规定的错误, 重试的由重试的那次请求写出
 	defer func() {
 		if err != nil && retryInfo == nil {
+			isBillFailed = common.IsBillStreamFailed(ctx, err, usage)
 			common.WriteStreamError(ctx, err, func(e sse.Error) (data, event string) {
 				if isChatCompletions {
 					return sse.ChatError(e)
@@ -459,6 +463,9 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 		if response.Object == "response" {
 			responseEvent = res.ResponseBytes
 		}
+
+		isEnd = isEnd || sse.IsEnd(res.ResponseBytes)
+		response.Error = common.CheckStreamEnd(response.Error, isEnd)
 
 		if response.Error != nil {
 

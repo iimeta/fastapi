@@ -39,6 +39,8 @@ type Base struct {
 	ShortTimeout            time.Duration `bson:"short_timeout"               json:"short_timeout"`               // 短连接超时时间, 单位: 秒
 	LongTimeout             time.Duration `bson:"long_timeout"                json:"long_timeout"`                // 长连接超时时间, 单位: 秒
 	AllowRequestAbort       bool          `bson:"allow_request_abort"         json:"allow_request_abort"`         // 允许请求中止
+	IsCheckStreamEnd        bool          `bson:"is_check_stream_end" json:"is_check_stream_end"`                 // 是否检查流式结束标记, 开启后缺少结束标记的流按失败处理
+	StreamFailedBillingRule int           `bson:"stream_failed_billing_rule" json:"stream_failed_billing_rule"`   // 流式失败计费规则[1:照常计费, 2:不计费, 3:上游返回usage才计费]
 }
 
 type Log struct {
