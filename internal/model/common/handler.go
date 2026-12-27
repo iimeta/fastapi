@@ -16,6 +16,7 @@ type AfterHandler struct {
 	AudioInput             string
 	AudioMinute            float64
 	AudioText              string
+	AudioUsage             *AudioUsage // 按官方接口用量计费, 不为空时按音频处理
 	EmbeddingReq           smodel.EmbeddingRequest
 	ModerationReq          smodel.ModerationRequest
 	ChatCompletionRes      smodel.ChatCompletionResponse
