@@ -4,6 +4,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"unicode/utf8"
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/text/gstr"
@@ -1080,7 +1081,8 @@ func vision(ctx context.Context, mak *MAK, billingData *common.BillingData, spen
 // 音频
 func audio(ctx context.Context, mak *MAK, billingData *common.BillingData, spend *common.Spend) {
 
-	audioInputLen := len(billingData.AudioInput)
+	// 按字符数计费, 不能用字节数, 否则中文等多字节字符会多计
+	audioInputLen := utf8.RuneCountInString(billingData.AudioInput)
 
 	if audioInputLen+int(math.Ceil(billingData.AudioMinute*1000000)) == 0 && (billingData.Usage == nil || billingData.Usage.PromptTokensDetails.AudioTokens+billingData.Usage.CompletionTokensDetails.AudioTokens == 0) {
 		return
