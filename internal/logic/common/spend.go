@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/gogf/gf/v2/os/gtime"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/model"
@@ -33,11 +34,11 @@ func RecordSpend(ctx context.Context, spend common.Spend, mak *MAK) (err error) 
 	appKey := service.Session().GetSecretKey(ctx)
 
 	if spend.TotalSpendTokens < 0 || spend.TotalSpendTokens > consts.MAX_SPEND_TOKENS {
-		logger.Errorf(ctx, "RecordSpend abnormal totalSpendTokens: %d, userId: %d, appId: %d, appKey: %s, force clamp to %d", spend.TotalSpendTokens, userId, appId, appKey, consts.MAX_SPEND_TOKENS)
+		logger.Errorf(ctx, "RecordSpend abnormal totalSpendTokens: %d, userId: %d, appId: %d, appKey: %s, force clamp to %d", spend.TotalSpendTokens, userId, appId, mask.Key(appKey), consts.MAX_SPEND_TOKENS)
 		spend.TotalSpendTokens = consts.MAX_SPEND_TOKENS
 	}
 
-	logger.Infof(ctx, "RecordSpend rid: %d, userId: %d, appId: %d, appKey: %s, totalSpendTokens: %d, key: %s", rid, userId, appId, appKey, spend.TotalSpendTokens, mak.Key.Key)
+	logger.Infof(ctx, "RecordSpend rid: %d, userId: %d, appId: %d, appKey: %s, totalSpendTokens: %d, key: %s", rid, userId, appId, mask.Key(appKey), spend.TotalSpendTokens, mask.Key(mak.Key.Key))
 
 	usageKey := getUserUsageKey(ctx)
 
@@ -209,7 +210,7 @@ func redisSpendQuota(ctx context.Context, usageKey, field string, totalTokens in
 
 	currentQuota, err := redis.HIncrBy(ctx, usageKey, field, int64(-totalTokens))
 	if err != nil {
-		logger.Errorf(ctx, "redisSpendQuota usageKey: %s, field: %s, totalTokens: %d, error: %v", usageKey, field, totalTokens, err)
+		logger.Errorf(ctx, "redisSpendQuota usageKey: %s, field: %s, totalTokens: %d, error: %v", usageKey, mask.Secret(field, service.Session().GetSecretKey(ctx)), totalTokens, mask.Secret(err.Error(), service.Session().GetSecretKey(ctx)))
 
 		if len(retry) == 10 {
 			return -1, err
@@ -219,7 +220,7 @@ func redisSpendQuota(ctx context.Context, usageKey, field string, totalTokens in
 
 		time.Sleep(time.Duration(len(retry)*5) * time.Second)
 
-		logger.Errorf(ctx, "redisSpendQuota usageKey: %s, field: %s, totalTokens: %d, retry: %d", usageKey, field, totalTokens, len(retry))
+		logger.Errorf(ctx, "redisSpendQuota usageKey: %s, field: %s, totalTokens: %d, retry: %d", usageKey, mask.Secret(field, service.Session().GetSecretKey(ctx)), totalTokens, len(retry))
 
 		return redisSpendQuota(ctx, usageKey, field, totalTokens, retry...)
 	}

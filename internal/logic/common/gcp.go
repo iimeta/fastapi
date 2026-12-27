@@ -11,6 +11,7 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
 	scommon "github.com/iimeta/fastapi-sdk/v2/common"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/model"
@@ -32,7 +33,7 @@ func getGcpToken(ctx context.Context, key *model.Key, proxyUrl string) (string, 
 
 	adc := scommon.ApplicationDefaultCredentials{}
 	if err := json.Unmarshal([]byte(key.Key), &adc); err != nil {
-		logger.Errorf(ctx, "getGcpToken json.Unmarshal key: %s, error: %v", key.Key, err)
+		logger.Errorf(ctx, "getGcpToken json.Unmarshal key: %s, error: %v", mask.Key(key.Key), mask.Secret(err.Error(), key.Key))
 		return "", "", err
 	}
 
@@ -44,10 +45,10 @@ func getGcpToken(ctx context.Context, key *model.Key, proxyUrl string) (string, 
 	if err == nil && reply != "" {
 
 		if expiresIn, err := redis.TTL(ctx, fmt.Sprintf(consts.GCP_TOKEN_KEY, crypto.SM3(key.Key))); err != nil {
-			logger.Errorf(ctx, "getGcpToken key: %s, error: %v", key.Key, err)
+			logger.Errorf(ctx, "getGcpToken key: %s, error: %v", mask.Key(key.Key), mask.Secret(err.Error(), key.Key))
 		} else {
 			if err = gcpCache.Set(ctx, fmt.Sprintf(consts.GCP_TOKEN_KEY, crypto.SM3(key.Key)), reply, time.Second*time.Duration(expiresIn-60)); err != nil {
-				logger.Errorf(ctx, "getGcpToken key: %s, error: %v", key.Key, err)
+				logger.Errorf(ctx, "getGcpToken key: %s, error: %v", mask.Key(key.Key), mask.Secret(err.Error(), key.Key))
 			}
 		}
 
@@ -56,7 +57,7 @@ func getGcpToken(ctx context.Context, key *model.Key, proxyUrl string) (string, 
 
 	accessToken, err := scommon.GetGcpToken(ctx, key.Key, proxyUrl)
 	if err != nil {
-		logger.Errorf(ctx, "getGcpToken scommon.GetGcpToken key: %s, error: %v", key.Key, err)
+		logger.Errorf(ctx, "getGcpToken scommon.GetGcpToken key: %s, error: %v", mask.Key(key.Key), mask.Secret(err.Error(), key.Key))
 		if config.Cfg.AutoDisabledError.Open && len(config.Cfg.AutoDisabledError.Errors) > 0 {
 			for _, autoDisabledError := range config.Cfg.AutoDisabledError.Errors {
 				if gstr.Contains(err.Error(), autoDisabledError) {
@@ -75,11 +76,11 @@ func getGcpToken(ctx context.Context, key *model.Key, proxyUrl string) (string, 
 	}
 
 	if err = gcpCache.Set(ctx, fmt.Sprintf(consts.GCP_TOKEN_KEY, crypto.SM3(key.Key)), accessToken, time.Minute*50); err != nil {
-		logger.Errorf(ctx, "getGcpToken key: %s, error: %v", key.Key, err)
+		logger.Errorf(ctx, "getGcpToken key: %s, error: %v", mask.Key(key.Key), mask.Secret(err.Error(), key.Key))
 	}
 
 	if err = redis.SetEX(ctx, fmt.Sprintf(consts.GCP_TOKEN_KEY, crypto.SM3(key.Key)), accessToken, 60*50); err != nil {
-		logger.Errorf(ctx, "getGcpToken key: %s, error: %v", key.Key, err)
+		logger.Errorf(ctx, "getGcpToken key: %s, error: %v", mask.Key(key.Key), mask.Secret(err.Error(), key.Key))
 	}
 
 	return adc.ProjectId, accessToken, nil

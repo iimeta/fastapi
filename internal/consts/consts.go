@@ -10,7 +10,8 @@ const (
 	RID_KEY                = "rid"
 	USER_ID_KEY            = "user_id"
 	APP_ID_KEY             = "app_id"
-	SECRET_KEY             = "sk"
+	SECRET_KEY             = "secret_key"
+	SECRET_KEY_LOG         = "sk" // 脱敏后的密钥, 供日志配置 ctxKeys 打印
 	APP_IS_LIMIT_QUOTA_KEY = "app_is_limit_quota"
 	KEY_IS_LIMIT_QUOTA_KEY = "key_is_limit_quota"
 )

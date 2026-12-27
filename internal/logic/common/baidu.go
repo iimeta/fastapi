@@ -8,6 +8,7 @@ import (
 
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	sutil "github.com/iimeta/fastapi-sdk/v2/util"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/consts"
@@ -34,10 +35,10 @@ func getBaiduToken(ctx context.Context, key, baseUrl, proxyUrl string) string {
 	if err == nil && reply != "" {
 
 		if expiresIn, err := redis.TTL(ctx, fmt.Sprintf(consts.ACCESS_TOKEN_KEY, key)); err != nil {
-			logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", key, err)
+			logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", mask.Key(key), mask.Secret(err.Error(), key))
 		} else {
 			if err = baiduCache.Set(ctx, fmt.Sprintf(consts.ACCESS_TOKEN_KEY, key), reply, time.Second*time.Duration(expiresIn-60)); err != nil {
-				logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", key, err)
+				logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", mask.Key(key), mask.Secret(err.Error(), key))
 			}
 		}
 
@@ -66,21 +67,21 @@ func getBaiduToken(ctx context.Context, key, baseUrl, proxyUrl string) string {
 
 	getBaiduTokenRes := new(model.GetBaiduTokenRes)
 	if _, _, err = sutil.HttpPost(ctx, tokenUrl, header, []byte(data.Encode()), getBaiduTokenRes, config.Cfg.Http.Timeout*time.Second, proxyUrl, nil); err != nil {
-		logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", key, err)
+		logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", mask.Key(key), mask.Secret(err.Error(), key))
 		return ""
 	}
 
 	if getBaiduTokenRes.Error != "" {
-		logger.Errorf(ctx, "getBaiduToken key: %s, getBaiduTokenRes.Error: %s", key, getBaiduTokenRes.Error)
+		logger.Errorf(ctx, "getBaiduToken key: %s, getBaiduTokenRes.Error: %s", mask.Key(key), getBaiduTokenRes.Error)
 		return ""
 	}
 
 	if err = baiduCache.Set(ctx, fmt.Sprintf(consts.ACCESS_TOKEN_KEY, key), getBaiduTokenRes.AccessToken, time.Second*time.Duration(getBaiduTokenRes.ExpiresIn-60)); err != nil {
-		logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", key, err)
+		logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", mask.Key(key), mask.Secret(err.Error(), key))
 	}
 
 	if err = redis.SetEX(ctx, fmt.Sprintf(consts.ACCESS_TOKEN_KEY, key), getBaiduTokenRes.AccessToken, getBaiduTokenRes.ExpiresIn-60); err != nil {
-		logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", key, err)
+		logger.Errorf(ctx, "getBaiduToken key: %s, error: %v", mask.Key(key), mask.Secret(err.Error(), key))
 	}
 
 	return getBaiduTokenRes.AccessToken

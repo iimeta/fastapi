@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/gogf/gf/v2/frame/g"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	sutil "github.com/iimeta/fastapi-sdk/v2/util"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/errors"
@@ -40,6 +41,7 @@ func (s *sSession) Save(ctx context.Context, secretKey string) error {
 		r.SetCtxVar(consts.USER_ID_KEY, userId)
 		r.SetCtxVar(consts.APP_ID_KEY, appId)
 		r.SetCtxVar(consts.SECRET_KEY, secretKey)
+		r.SetCtxVar(consts.SECRET_KEY_LOG, mask.Key(secretKey))
 		r.SetCtxVar(consts.HEALTH_CHECK_HEADER, r.GetHeader(consts.HEALTH_CHECK_HEADER))
 		r.SetCtxVar(consts.MODEL_AGENT_HEADER, r.GetHeader(consts.MODEL_AGENT_HEADER))
 	}

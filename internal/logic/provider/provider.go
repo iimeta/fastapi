@@ -5,6 +5,7 @@ import (
 
 	"github.com/gogf/gf/v2/encoding/gjson"
 	"github.com/gogf/gf/v2/os/gtime"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/dao"
 	"github.com/iimeta/fastapi/v2/internal/errors"
@@ -226,7 +227,7 @@ func (s *sProvider) Subscribe(ctx context.Context, msg string) error {
 		logger.Error(ctx, err)
 		return err
 	}
-	logger.Infof(ctx, "sProvider Subscribe: %s", gjson.MustEncodeString(message))
+	logger.Infof(ctx, "sProvider Subscribe: %s", mask.JSON(message))
 
 	var provider *entity.Provider
 	switch message.Action {

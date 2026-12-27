@@ -10,6 +10,7 @@ import (
 	"github.com/gogf/gf/v2/os/gcfg"
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/gfsnotify"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	"github.com/iimeta/fastapi/v2/internal/model/entity"
 	"github.com/iimeta/fastapi/v2/utility/logger"
 )
@@ -41,7 +42,7 @@ func init() {
 						logger.Apply(ctx, Cfg.Logger.Api)
 					}
 				}
-				logger.Infof(ctx, "热加载 配置文件 %s 成功 当前配置信息: %s", path, gjson.MustEncodeString(Cfg))
+				logger.Infof(ctx, "热加载 配置文件 %s 成功 当前配置信息: %s", path, mask.JSON(Cfg))
 			}
 		}
 	})
@@ -83,7 +84,7 @@ func Reload(ctx context.Context, sysConfig *entity.SysConfig) {
 		}
 	}
 
-	logger.Infof(ctx, "加载配置成功, 当前配置信息: %s", gjson.MustEncodeString(Cfg))
+	logger.Infof(ctx, "加载配置成功, 当前配置信息: %s", mask.JSON(Cfg))
 }
 
 func Get(ctx context.Context, pattern string, def ...any) (*gvar.Var, error) {

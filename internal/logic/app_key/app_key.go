@@ -6,6 +6,7 @@ import (
 
 	"github.com/gogf/gf/v2/encoding/gjson"
 	"github.com/gogf/gf/v2/os/gtime"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/dao"
 	"github.com/iimeta/fastapi/v2/internal/errors"
@@ -339,7 +340,7 @@ func (s *sAppKey) Subscribe(ctx context.Context, msg string) error {
 		logger.Error(ctx, err)
 		return err
 	}
-	logger.Infof(ctx, "sAppKey SubscribeKey: %s", gjson.MustEncodeString(message))
+	logger.Infof(ctx, "sAppKey SubscribeKey: %s", mask.JSON(message))
 
 	var key *entity.AppKey
 	switch message.Action {

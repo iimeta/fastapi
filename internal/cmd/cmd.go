@@ -15,6 +15,7 @@ import (
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/controller/anthropic"
@@ -51,6 +52,7 @@ var (
 		Func: func(ctx context.Context, parser *gcmd.Parser) (err error) {
 
 			s := g.Server()
+			s.Logger().SetHandlers(logger.MaskHandler)
 
 			if config.Cfg.Debug.Open {
 				runtime.SetMutexProfileFraction(1) // (非必需)开启对锁调用的跟踪
@@ -233,7 +235,7 @@ func beforeServeHook(r *ghttp.Request) {
 	r.SetCtx(ctx)
 	r.SetCtxVar(consts.HOST_KEY, r.GetHost())
 
-	logger.Infof(r.GetCtx(), "beforeServeHook ClientIps: %v, RemoteIp: %s, IsFile: %t, URI: %s", util.GetClientIps(r), r.GetRemoteIp(), r.IsFileRequest(), r.RequestURI)
+	logger.Infof(r.GetCtx(), "beforeServeHook ClientIps: %v, RemoteIp: %s, IsFile: %t, URI: %s", util.GetClientIps(r), r.GetRemoteIp(), r.IsFileRequest(), mask.URL(r.RequestURI))
 
 	r.Response.Header().Set(consts.FASTAPI_REQUEST_ID, gtrace.GetTraceID(ctx))
 
@@ -242,7 +244,7 @@ func beforeServeHook(r *ghttp.Request) {
 	// GoFrame会把请求头X-Url-Path当作路由路径, 但不会修改r.URL.Path, 带上它可以让实际执行的接口
 	// 与按r.URL.Path所做的校验(如额度检查)、所取的上游路径不一致, 因此带该请求头的请求一律拒绝
 	if r.Header.Get(ghttp.HeaderXUrlPath) != "" {
-		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with header %s: %s, URI: %s", ghttp.HeaderXUrlPath, r.Header.Get(ghttp.HeaderXUrlPath), r.RequestURI)
+		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with header %s: %s, URI: %s", ghttp.HeaderXUrlPath, mask.URL(r.Header.Get(ghttp.HeaderXUrlPath)), mask.URL(r.RequestURI))
 		r.Response.WriteStatus(http.StatusBadRequest)
 		r.ExitAll()
 	}
@@ -250,7 +252,7 @@ func beforeServeHook(r *ghttp.Request) {
 	// IP黑名单拦截所有请求
 	// 配置重新加载时会整体替换, 先取出再判断, 避免两次读取之间被替换为空
 	if ipBlacklist := config.Cfg.IpBlacklist; ipBlacklist != nil && util.IsIpBlacklisted(util.GetClientIps(r), ipBlacklist.Ips) {
-		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIps: %v, URI: %s", util.GetClientIps(r), r.RequestURI)
+		logger.Errorf(r.GetCtx(), "beforeServeHook reject request with ip blacklist, ClientIps: %v, URI: %s", util.GetClientIps(r), mask.URL(r.RequestURI))
 		err := errors.Error(r.GetCtx(), errors.ERR_FORBIDDEN)
 		r.Response.Header().Set("Content-Type", "application/json")
 		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
@@ -268,7 +270,7 @@ func middleware(r *ghttp.Request) {
 		return
 	}
 
-	logger.Debugf(r.GetCtx(), "r.Header: %v", r.Header)
+	logger.Debugf(r.GetCtx(), "r.Header: %v", mask.HttpHeader(r.Header))
 
 	secretKey := strings.TrimPrefix(r.GetHeader("Authorization"), "Bearer ")
 
@@ -321,7 +323,7 @@ func middleware(r *ghttp.Request) {
 		return
 	}
 
-	logger.Infof(r.GetCtx(), "middleware secretKey: %s", secretKey)
+	logger.Infof(r.GetCtx(), "middleware secretKey: %s", mask.Key(secretKey))
 
 	// 计算接收耗时
 	calcReceiveTime(r)
@@ -336,9 +338,9 @@ func middleware(r *ghttp.Request) {
 
 	if config.Cfg.Debug.Open {
 		if gstr.HasPrefix(r.GetHeader("Content-Type"), "application/json") {
-			logger.Debugf(r.GetCtx(), "middleware url: %s, request body: %s", r.GetUrl(), r.GetBodyString())
+			logger.Debugf(r.GetCtx(), "middleware url: %s, request body: %s", mask.URL(r.GetUrl()), r.GetBodyString())
 		} else {
-			logger.Debugf(r.GetCtx(), "middleware url: %s, Content-Type: %s, form data: %+v", r.GetUrl(), r.GetHeader("Content-Type"), parseMultipartFormData(r))
+			logger.Debugf(r.GetCtx(), "middleware url: %s, Content-Type: %s, form data: %s", mask.URL(r.GetUrl()), r.GetHeader("Content-Type"), mask.JSON(parseMultipartFormData(r)))
 		}
 	}
 
@@ -363,7 +365,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 	if r.Response.BufferLength() > 0 {
 		if config.Cfg.Debug.Open {
 			if gstr.HasPrefix(r.Response.Header().Get("Content-Type"), "application/json") {
-				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", r.GetUrl(), r.Response.BufferString())
+				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", mask.URL(r.GetUrl()), r.Response.BufferString())
 			}
 		}
 		return
@@ -418,7 +420,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 		// SSE 响应头已刷出后不能再改成 JSON, 否则会在流末尾追加一行非 event/data 的错误体
 		if gstr.Contains(r.Response.Header().Get("Content-Type"), "text/event-stream") {
 			if config.Cfg.Debug.Open {
-				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, skip json error for sse, error: %v", r.GetUrl(), gjson.MustEncodeString(err))
+				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, skip json error for sse, error: %v", mask.URL(r.GetUrl()), gjson.MustEncodeString(err))
 			}
 			return
 		}
@@ -426,7 +428,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 		err := errors.Error(r.GetCtx(), err)
 
 		if config.Cfg.Debug.Open {
-			logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", r.GetUrl(), gjson.MustEncodeString(err))
+			logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", mask.URL(r.GetUrl()), gjson.MustEncodeString(err))
 		}
 
 		r.Response.Header().Set("Content-Type", "application/json")
@@ -444,7 +446,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 			}
 
 			if config.Cfg.Debug.Open {
-				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", r.GetUrl(), gjson.MustEncodeString(content))
+				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", mask.URL(r.GetUrl()), gjson.MustEncodeString(content))
 			}
 
 			r.Response.WriteJson(content)

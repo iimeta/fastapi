@@ -6,7 +6,9 @@ import (
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gctx"
+	"github.com/gogf/gf/v2/os/glog"
 	"github.com/gogf/gf/v2/os/grpool"
+	"github.com/iimeta/fastapi-sdk/v2/mask"
 	"github.com/iimeta/fastapi/v2/internal/model/common"
 )
 
@@ -41,16 +43,16 @@ func Debug(ctx context.Context, v ...any) {
 				compactV = append(compactV, item)
 			}
 		}
-		g.Log().Debug(ctx, compactV...)
+		g.Log().Debug(ctx, mask.Args(compactV)...)
 	}, nil)
 }
 
 func Info(ctx context.Context, v ...any) {
-	g.Log().Info(ctx, v...)
+	g.Log().Info(ctx, mask.Args(v)...)
 }
 
 func Error(ctx context.Context, v ...any) {
-	g.Log().Error(ctx, v...)
+	g.Log().Error(ctx, mask.Args(v)...)
 }
 
 func Debugf(ctx context.Context, format string, v ...any) {
@@ -84,16 +86,16 @@ func Debugf(ctx context.Context, format string, v ...any) {
 				compactV = append(compactV, item)
 			}
 		}
-		g.Log().Debugf(ctx, format, compactV...)
+		g.Log().Debugf(ctx, format, mask.Args(compactV)...)
 	}, nil)
 }
 
 func Infof(ctx context.Context, format string, v ...any) {
-	g.Log().Infof(ctx, format, v...)
+	g.Log().Infof(ctx, format, mask.Args(v)...)
 }
 
 func Errorf(ctx context.Context, format string, v ...any) {
-	g.Log().Errorf(ctx, format, v...)
+	g.Log().Errorf(ctx, format, mask.Args(v)...)
 }
 
 func Apply(ctx context.Context, cfg *common.LoggerConfig) {
@@ -120,4 +122,12 @@ func Apply(ctx context.Context, cfg *common.LoggerConfig) {
 			Errorf(ctx, "logger SetLevelStr error: %v", err)
 		}
 	}
+}
+
+// 服务器自身的访问日志和错误日志不经过上面的方法, 用处理器脱敏
+func MaskHandler(ctx context.Context, in *glog.HandlerInput) {
+	in.Content = mask.Text(in.Content)
+	in.Values = mask.Args(in.Values)
+	in.Stack = mask.Text(in.Stack)
+	in.Next(ctx)
 }
