@@ -99,6 +99,7 @@ const (
 	ACTION_SPEECH         = "speech"
 	ACTION_TRANSCRIPTIONS = "transcriptions"
 	ACTION_REALTIME       = "realtime"
+	ACTION_SYSTEMONE      = "systemone"
 )
 
 // 支持的端点[OpenAI风格用规范化路径, Google用action, general用请求路径]
@@ -116,6 +117,7 @@ const (
 	ENDPOINT_MODERATIONS          = "/v1/moderations"
 	ENDPOINT_REALTIME             = "/v1/realtime"
 	ENDPOINT_INTERACTIONS         = "interactions"
+	ENDPOINT_TYPESAFE_SYSTEMONE   = "/typesafe/v1/systemone"
 )
 
 const (

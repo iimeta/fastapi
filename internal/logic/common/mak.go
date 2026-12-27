@@ -277,6 +277,14 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 	}
 
 	mak.Provider = mak.ModelAgent.ProviderId
+
+	// TypeSafe 不是聊天模型, 与其它端点互不兼容, 不能发往对方的渠道
+	if (GetProviderCode(ctx, mak.Provider) == sconsts.PROVIDER_TYPESAFE) != (mak.Endpoint == consts.ENDPOINT_TYPESAFE_SYSTEMONE) {
+		err = errors.ERR_UNSUPPORTED_ENDPOINT
+		logger.Errorf(ctx, "MAK InitMAK model: %s, model agent: %s, unsupported endpoint: %s", mak.Model, mak.ModelAgent.Name, mak.Endpoint)
+		return err
+	}
+
 	mak.BaseUrl = mak.ModelAgent.BaseUrl
 	mak.Path = mak.ModelAgent.Path
 

@@ -33,6 +33,10 @@ func AfterHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 			return // 重试中间状态不记录
 		}
 
+		if IsTypeSafeRequestError(after.Error) {
+			return // 客户端请求错误与渠道无关
+		}
+
 		status := 1
 		if after.Error != nil {
 			status = -1
@@ -50,6 +54,12 @@ func AfterHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 		return
 	} else if after.IsBatch {
 		batchHandler(ctx, mak, after)
+		return
+	}
+
+	// 不论模型类型如何配置, 都按通用请求计费和记录日志
+	if after.Action == consts.ACTION_SYSTEMONE {
+		generalHandler(ctx, mak, after)
 		return
 	}
 
@@ -697,6 +707,7 @@ func generalHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) 
 
 		// 计算花费
 		after.Spend = Billing(ctx, mak, billingData)
+		after.Spend.IsUsageEstimated = after.IsUsageEstimated
 
 		if err := grpool.Add(gctx.NeverDone(ctx), func(ctx context.Context) {
 			// 记录花费

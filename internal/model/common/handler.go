@@ -45,6 +45,7 @@ type AfterHandler struct {
 	RequestData            map[string]any
 	ResponseData           map[string]any
 	Usage                  *smodel.Usage
+	IsUsageEstimated       bool // 用量是否为估算
 	Error                  error
 	RetryInfo              *Retry
 	Spend                  Spend
