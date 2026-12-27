@@ -165,3 +165,20 @@ func TestTrimInlineMedia(t *testing.T) {
 		t.Fatalf("data = %s", gjson.MustEncodeString(data))
 	}
 }
+
+func TestHideUpstreamCost(t *testing.T) {
+
+	initTestConfig()
+
+	data := []byte(`{"id":1234567890123456789,"billing":[{"amount":"1"}],"usage":{"tokens":1,"cost_in_usd_ticks":5},"data":[{"final_unit_deduction":"2","ok":1.0}]}`)
+
+	if got := string(HideUpstreamCost(data)); got != `{"data":[{"ok":1.0}],"id":1234567890123456789,"usage":{"tokens":1}}` {
+		t.Fatalf("got %s", got)
+	}
+
+	config.Cfg.VideoTask = &mcommon.VideoTask{IsShowUpstreamCost: true}
+
+	if got := string(HideUpstreamCost(data)); got != string(data) {
+		t.Fatalf("got %s", got)
+	}
+}

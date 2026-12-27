@@ -798,7 +798,7 @@ func xaiUsageFromTask(task *entity.TaskVideo) *smodel.XAIUsage {
 	}
 
 	usage := &smodel.XAIUsage{}
-	if err := json.Unmarshal(gjson.MustEncode(raw), usage); err != nil {
+	if err := json.Unmarshal(common.HideUpstreamCost(gjson.MustEncode(raw)), usage); err != nil {
 		return nil
 	}
 

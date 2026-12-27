@@ -164,7 +164,7 @@ func (s *sXAI) VideoRetrieve(ctx context.Context, request *ghttp.Request, reques
 
 	if responseBytes = convTaskVideoToXAIRes(ctx, taskVideo); responseBytes != nil {
 		// 响应中的错误信息按 errors.ShieldErrorJson 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回
-		return errors.ShieldErrorJson(ctx, responseBytes), nil
+		return common.HideUpstreamCost(errors.ShieldErrorJson(ctx, responseBytes)), nil
 	}
 
 	pollId := requestId
@@ -250,7 +250,7 @@ func (s *sXAI) VideoRetrieve(ctx context.Context, request *ghttp.Request, reques
 	common.WritePassthroughHeaders(ctx, mak.Passthrough, responseHeader)
 
 	// 响应中的错误信息按 errors.ShieldErrorJson 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回
-	return errors.ShieldErrorJson(ctx, responseBytes), nil
+	return common.HideUpstreamCost(errors.ShieldErrorJson(ctx, responseBytes)), nil
 }
 
 func checkVideoCreateResponse(responseBytes []byte) error {
