@@ -22,6 +22,7 @@ import (
 	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
+	"github.com/iimeta/fastapi/v2/utility/sse"
 	"github.com/iimeta/fastapi/v2/utility/util"
 )
 
@@ -392,6 +393,13 @@ func (s *sChat) CompletionsStream(ctx context.Context, params smodel.ChatComplet
 	}
 
 	defer close(response)
+
+	// 中途失败时写出协议规定的错误, 重试的由重试的那次请求写出
+	defer func() {
+		if err != nil && retryInfo == nil {
+			common.WriteStreamError(ctx, err, sse.ChatError)
+		}
+	}()
 
 	for {
 
