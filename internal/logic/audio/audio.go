@@ -8,6 +8,7 @@ import (
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/os/gtime"
+	"github.com/gogf/gf/v2/text/gstr"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	v1 "github.com/iimeta/fastapi/v2/api/audio/v1"
@@ -16,6 +17,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/model"
 	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
+	"github.com/iimeta/fastapi/v2/utility/jsonx"
 	"github.com/iimeta/fastapi/v2/utility/logger"
 	"github.com/iimeta/fastapi/v2/utility/util"
 )
@@ -83,17 +85,36 @@ func (s *sAudio) Speech(ctx context.Context, data []byte, fallbackModelAgent *mo
 
 	request := params
 
+	if !gstr.Contains(mak.RealModel.Model, "*") {
+		request.Model = mak.RealModel.Model
+	}
+
 	if mak.ModelAgent != nil && mak.ModelAgent.IsEnableModelReplace {
 		for i, replaceModel := range mak.ModelAgent.ReplaceModels {
 			if replaceModel == request.Model {
 				logger.Infof(ctx, "sAudio Speech request.Model: %s replaced %s", request.Model, mak.ModelAgent.TargetModels[i])
 				request.Model = mak.ModelAgent.TargetModels[i]
+
+				// 转发时 RealModel 指向缓存中的模型, 复制后再改
+				realModel := *mak.RealModel
+				realModel.Model = request.Model
+				mak.RealModel = &realModel
+
 				break
 			}
 		}
 	}
 
-	response, err = common.NewAdapter(ctx, mak, false).AudioSpeech(ctx, data)
+	// 适配器收到的是原始请求体, 模型名必须写回请求体才会生效; data 保持不变, 供重试时重新替换
+	requestData := data
+	if request.Model != params.Model {
+		if requestData, err = jsonx.SetField(data, "model", request.Model); err != nil {
+			logger.Error(ctx, err)
+			return response, err
+		}
+	}
+
+	response, err = common.NewAdapter(ctx, mak, false).AudioSpeech(ctx, requestData)
 	if err != nil {
 		logger.Error(ctx, err)
 
@@ -229,12 +250,21 @@ func (s *sAudio) Transcriptions(ctx context.Context, params *v1.TranscriptionsRe
 
 	request := *params
 
+	if !gstr.Contains(mak.RealModel.Model, "*") {
+		request.Model = mak.RealModel.Model
+	}
+
 	if mak.ModelAgent != nil && mak.ModelAgent.IsEnableModelReplace {
 		for i, replaceModel := range mak.ModelAgent.ReplaceModels {
 			if replaceModel == request.Model {
 				logger.Infof(ctx, "sAudio Transcriptions request.Model: %s replaced %s", request.Model, mak.ModelAgent.TargetModels[i])
 				request.Model = mak.ModelAgent.TargetModels[i]
-				mak.RealModel.Model = request.Model
+
+				// 转发时 RealModel 指向缓存中的模型, 复制后再改
+				realModel := *mak.RealModel
+				realModel.Model = request.Model
+				mak.RealModel = &realModel
+
 				break
 			}
 		}
