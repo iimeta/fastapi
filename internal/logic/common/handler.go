@@ -107,7 +107,6 @@ func textHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 				// 记录花费
 				if err := RecordSpend(ctx, after.Spend, mak); err != nil {
 					logger.Error(ctx, err)
-					panic(err)
 				}
 			}); err != nil {
 				logger.Error(ctx, err)
@@ -219,7 +218,6 @@ func imageHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 				// 记录花费
 				if err := RecordSpend(ctx, after.Spend, mak); err != nil {
 					logger.Error(ctx, err)
-					panic(err)
 				}
 			}); err != nil {
 				logger.Error(ctx, err)
@@ -339,7 +337,6 @@ func audioHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 			// 记录花费
 			if err := RecordSpend(ctx, after.Spend, mak); err != nil {
 				logger.Error(ctx, err)
-				panic(err)
 			}
 		}); err != nil {
 			logger.Error(ctx, err)
@@ -410,7 +407,6 @@ func videoHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 				// 记录花费
 				if err := RecordSpend(ctx, after.Spend, mak); err != nil {
 					logger.Error(ctx, err)
-					panic(err)
 				}
 			}); err != nil {
 				logger.Error(ctx, err)
@@ -517,7 +513,6 @@ func fileHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 			// 记录花费
 			if err := RecordSpend(ctx, after.Spend, mak); err != nil {
 				logger.Error(ctx, err)
-				panic(err)
 			}
 		}); err != nil {
 			logger.Error(ctx, err)
@@ -603,7 +598,6 @@ func batchHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 			// 记录花费
 			if err := RecordSpend(ctx, after.Spend, mak); err != nil {
 				logger.Error(ctx, err)
-				panic(err)
 			}
 		}); err != nil {
 			logger.Error(ctx, err)
@@ -702,7 +696,6 @@ func generalHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) 
 			// 记录花费
 			if err := RecordSpend(ctx, after.Spend, mak); err != nil {
 				logger.Error(ctx, err)
-				panic(err)
 			}
 		}); err != nil {
 			logger.Error(ctx, err)

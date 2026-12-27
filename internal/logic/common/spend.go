@@ -16,7 +16,7 @@ import (
 )
 
 // 记录花费
-func RecordSpend(ctx context.Context, spend common.Spend, mak *MAK) error {
+func RecordSpend(ctx context.Context, spend common.Spend, mak *MAK) (err error) {
 
 	now := gtime.TimestampMilli()
 	defer func() {
@@ -41,18 +41,26 @@ func RecordSpend(ctx context.Context, spend common.Spend, mak *MAK) error {
 
 	usageKey := getUserUsageKey(ctx)
 
+	// 当前扣费步骤, 重试后仍失败时连同后续步骤一起记录
+	step := spendStepUserRedis
+	defer func() {
+		if err != nil {
+			saveUnsettledSpend(ctx, spend, mak, step, err)
+		}
+	}()
+
 	currentQuota, err := redisSpendQuota(ctx, usageKey, consts.USER_QUOTA_FIELD, spend.TotalSpendTokens)
 	if err != nil {
 		logger.Error(ctx, err)
-		panic(err)
+		return err
 	}
 
-	if err = service.User().SaveCacheQuota(ctx, userId, currentQuota); err != nil {
+	if err := service.User().SaveCacheQuota(ctx, userId, currentQuota); err != nil {
 		logger.Error(ctx, err)
 	}
 
 	if currentQuota <= maxQuotaThreshold(config.Cfg.Quota.Thresholds) {
-		if _, err = redis.Publish(ctx, consts.CHANGE_CHANNEL_USER, model.PubMessage{
+		if _, err := redis.Publish(ctx, consts.CHANGE_CHANNEL_USER, model.PubMessage{
 			Action: consts.ACTION_CACHE,
 			NewData: &model.UserQuota{
 				UserId:       userId,
@@ -63,119 +71,133 @@ func RecordSpend(ctx context.Context, spend common.Spend, mak *MAK) error {
 		}
 	}
 
+	step = spendStepUserMongo
 	if err = mongoSpendQuota(ctx, func() error {
 		return service.User().SpendQuota(ctx, userId, spend.TotalSpendTokens, currentQuota)
 	}); err != nil {
 		logger.Error(ctx, err)
-		panic(err)
+		return err
 	}
 
 	if rid != 0 {
 
+		step = spendStepResellerRedis
 		currentQuota, err = redisSpendQuota(ctx, getResellerUsageKey(ctx), consts.RESELLER_QUOTA_FIELD, spend.TotalSpendTokens)
 		if err != nil {
 			logger.Error(ctx, err)
-			panic(err)
+			return err
 		}
 
+		step = spendStepResellerMongo
 		if err = mongoSpendQuota(ctx, func() error {
 			return service.Reseller().SpendQuota(ctx, rid, spend.TotalSpendTokens, currentQuota)
 		}); err != nil {
 			logger.Error(ctx, err)
-			panic(err)
+			return err
 		}
 	}
 
 	if service.Session().GetAppIsLimitQuota(ctx) {
 
+		step = spendStepAppRedis
 		currentQuota, err = redisSpendQuota(ctx, usageKey, getAppTotalTokensField(ctx), spend.TotalSpendTokens)
 		if err != nil {
 			logger.Error(ctx, err)
-			panic(err)
+			return err
 		}
 
+		step = spendStepAppMongo
 		if err = mongoSpendQuota(ctx, func() error {
 			return service.App().SpendQuota(ctx, appId, spend.TotalSpendTokens, currentQuota)
 		}); err != nil {
 			logger.Error(ctx, err)
-			panic(err)
+			return err
 		}
 
 	} else {
+		step = spendStepAppMongo
 		if err = mongoUsedQuota(ctx, func() error {
 			return service.App().UsedQuota(ctx, appId, spend.TotalSpendTokens)
 		}); err != nil {
 			logger.Error(ctx, err)
-			panic(err)
+			return err
 		}
 	}
 
 	if service.Session().GetKeyIsLimitQuota(ctx) {
 
+		step = spendStepAppKeyRedis
 		currentQuota, err = redisSpendQuota(ctx, usageKey, getAppKeyTotalTokensField(ctx), spend.TotalSpendTokens)
 		if err != nil {
 			logger.Error(ctx, err)
-			panic(err)
+			return err
 		}
 
+		step = spendStepAppKeyMongo
 		if err = mongoSpendQuota(ctx, func() error {
 			return service.AppKey().SpendQuota(ctx, appKey, spend.TotalSpendTokens, currentQuota)
 		}); err != nil {
 			logger.Error(ctx, err)
-			panic(err)
+			return err
 		}
 
 	} else {
+		step = spendStepAppKeyMongo
 		if err = mongoUsedQuota(ctx, func() error {
 			return service.AppKey().UsedQuota(ctx, appKey, spend.TotalSpendTokens)
 		}); err != nil {
 			logger.Error(ctx, err)
-			panic(err)
+			return err
 		}
 	}
 
+	step = spendStepKeyMongo
 	if err = mongoUsedQuota(ctx, func() error {
 		return service.Key().UsedQuota(ctx, mak.Key.Key, spend.TotalSpendTokens)
 	}); err != nil {
 		logger.Error(ctx, err)
-		panic(err)
+		return err
 	}
 
 	if mak.Group != nil {
 
 		if mak.Group.IsLimitQuota {
 
+			step = spendStepGroupRedis
 			currentQuota, err = redisSpendQuota(ctx, consts.API_GROUP_USAGE_KEY, mak.Group.Id, spend.TotalSpendTokens)
 			if err != nil {
 				logger.Error(ctx, err)
-				panic(err)
+				return err
 			}
 
+			step = spendStepGroupMongo
 			if err = mongoSpendQuota(ctx, func() error {
 				return service.Group().SpendQuota(ctx, mak.Group.Id, spend.TotalSpendTokens, currentQuota)
 			}); err != nil {
 				logger.Error(ctx, err)
-				panic(err)
+				return err
 			}
 
 		} else {
+			step = spendStepGroupMongo
 			if err = mongoUsedQuota(ctx, func() error {
 				return service.Group().UsedQuota(ctx, mak.Group.Id, spend.TotalSpendTokens)
 			}); err != nil {
 				logger.Error(ctx, err)
-				panic(err)
+				return err
 			}
 		}
 
 		if mak.Group.IsEnableForward && mak.Group.ForwardConfig.ForwardRule == 4 && mak.Group.UsedQuota < mak.Group.ForwardConfig.UsedQuota {
 
-			if mak.Group, err = service.Group().GetById(ctx, mak.Group.Id); err != nil {
+			// 账已扣完, 刷新缓存失败不影响扣费结果
+			if group, err := service.Group().GetById(ctx, mak.Group.Id); err != nil {
 				logger.Error(ctx, err)
-				panic(err)
-			}
-
-			if err = service.Group().SaveCache(ctx, mak.Group); err != nil {
-				logger.Error(ctx, err)
+			} else {
+				mak.Group = group
+				if err = service.Group().SaveCache(ctx, mak.Group); err != nil {
+					logger.Error(ctx, err)
+				}
 			}
 		}
 	}
