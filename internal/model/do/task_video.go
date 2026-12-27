@@ -48,4 +48,9 @@ type TaskVideo struct {
 
 	LastFrameUrl  string `bson:"last_frame_url,omitempty"`  // 尾帧图地址
 	LastFramePath string `bson:"last_frame_path,omitempty"` // 尾帧图文件路径
+
+	CallbackUrl     string `bson:"callback_url,omitempty"`     // 客户端的回调地址, 由后台在任务状态变化时通知
+	CallbackStatus  string `bson:"callback_status,omitempty"`  // 最近一次已通知的状态
+	CallbackRetry   int    `bson:"callback_retry,omitempty"`   // 当前状态通知失败次数
+	CallbackPending bool   `bson:"callback_pending,omitempty"` // 是否还有需要通知的状态
 }

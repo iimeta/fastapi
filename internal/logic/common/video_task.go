@@ -43,6 +43,8 @@ type VideoSubmit struct {
 	Body     []byte                                       // 客户端原始请求体, 除模型名外原样提交
 	Header   map[string]string                            // 需要额外转发给上游的请求头
 	After    mcommon.AfterHandler                         // 计费和日志参数
+	Callback string                                       // 客户端的回调地址, 不提交给上游(上游回调带的是上游任务号和地址), 由后台通知
+	Mask     map[string]string                            // 上游错误文案中需要替换的内容, 如把上游任务号换回网关任务号
 	Pin      *entity.TaskVideo                            // 不为空时固定使用该任务的渠道和密钥(引用了该任务在上游的产物, 换渠道会失效)
 	Response func(videoId string, upstream []byte) []byte // 组装返回给客户端的响应
 }
@@ -90,7 +92,11 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 	after.Action = consts.ACTION_CREATE
 	after.IsAsync = true
 	after.VideoFormat = consts.VIDEO_FORMAT_OFFICIAL
-	after.RequestData = util.ConvToMap(submit.Body)
+
+	// 提交给上游的请求体与客户端原始请求不同时, 由调用方传入原始请求用于落库
+	if after.RequestData == nil {
+		after.RequestData = util.ConvToMap(submit.Body)
+	}
 
 	defer func() {
 
@@ -145,7 +151,10 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 	if err != nil {
 		logger.Error(ctx, err)
 
-		maskUpstreamModel(err, mak.RealModel.Model, submit.Model)
+		maskUpstreamError(err, mak.RealModel.Model, submit.Model)
+		for upstream, public := range submit.Mask {
+			maskUpstreamError(err, upstream, public)
+		}
 
 		// 记录错误次数和禁用
 		service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
@@ -196,7 +205,7 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 
 	after.VideoId = "video_" + gtrace.GetTraceID(ctx)
 
-	if err = saveVideoTask(ctx, mak, &after, jobId, submitTime); err != nil {
+	if err = saveVideoTask(ctx, mak, &after, submit.Callback, jobId, submitTime); err != nil {
 		// 上游任务已经创建, 必须留下上游任务号便于人工处理, 不能重新提交
 		logger.Errorf(ctx, "SubmitVideoTask save task failed, video_id: %s, upstream task id: %s, model_agent: %s, error: %v", after.VideoId, jobId, mak.ModelAgent.Id, err)
 		err = &SubmitUnknownError{Err: err}
@@ -240,13 +249,15 @@ func nextVideoAttempt(ctx context.Context, mak *MAK, fallbackModelAgent *model.M
 }
 
 // 同步落库: 返回给客户端之前任务必须可查
-func saveVideoTask(ctx context.Context, mak *MAK, after *mcommon.AfterHandler, jobId string, submitTime int64) (err error) {
+func saveVideoTask(ctx context.Context, mak *MAK, after *mcommon.AfterHandler, callbackUrl, jobId string, submitTime int64) (err error) {
 
 	after.Spend = videoBilling(ctx, mak, after)
 
 	taskVideo := newTaskVideo(ctx, mak, after)
 	taskVideo.JobId = jobId
 	taskVideo.SubmittedAt = submitTime
+	taskVideo.CallbackUrl = callbackUrl
+	taskVideo.CallbackPending = callbackUrl != ""
 
 	ctx = gctx.NeverDone(ctx)
 
@@ -332,15 +343,15 @@ func replaceVideoModel(mak *MAK, body []byte) ([]byte, error) {
 	return json.Marshal(fields)
 }
 
-// 上游错误文案中的模型名换回客户端请求的模型名, 不外露模型替换规则
-func maskUpstreamModel(err error, upstreamModel, requestModel string) {
+// 上游错误文案中的模型名、任务号换回客户端请求的值, 不外露模型替换规则和上游任务号
+func maskUpstreamError(err error, upstreamValue, requestValue string) {
 
 	upstream := &serrors.UpstreamError{}
-	if upstreamModel == "" || upstreamModel == requestModel || !errors.As(err, &upstream) {
+	if upstreamValue == "" || upstreamValue == requestValue || !errors.As(err, &upstream) {
 		return
 	}
 
-	upstream.Body = bytes.ReplaceAll(upstream.Body, []byte(upstreamModel), []byte(requestModel))
+	upstream.Body = bytes.ReplaceAll(upstream.Body, []byte(upstreamValue), []byte(requestValue))
 }
 
 // 固定使用原任务的渠道和密钥

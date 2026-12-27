@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"math"
+	"net/url"
 	"time"
 
 	"github.com/gogf/gf/v2/encoding/gjson"
@@ -11,7 +12,6 @@ import (
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/os/gtime"
-	"github.com/gogf/gf/v2/util/gconv"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/internal/consts"
@@ -51,15 +51,25 @@ func (s *sVolcEngine) VideoCreate(ctx context.Context, request *ghttp.Request, f
 	submit := &common.VideoSubmit{
 		Provider: sconsts.PROVIDER_VOLC_ENGINE,
 		Model:    params.Model,
-		Body:     request.GetBody(),
 		After: mcommon.AfterHandler{
 			VideoMode:          detectVideoMode(params),
 			IsVolcEngine:       true,
 			VolcVideoCreateReq: params,
 		},
+		Callback: params.CallbackUrl,
 		Response: func(videoId string, upstream []byte) []byte {
 			return gjson.MustEncode(map[string]any{"id": videoId})
 		},
+	}
+
+	if submit.Callback != "" && !isHttpUrl(submit.Callback) {
+		return nil, &common.VideoNativeError{Status: 400, Code: "InvalidParameter.callback_url", Message: "The parameter `callback_url` specified in the request is not valid.", Param: "callback_url"}
+	}
+
+	if params.GenerateAudio != nil {
+		if submit.After.VideoAudio = "off"; *params.GenerateAudio {
+			submit.After.VideoAudio = "on"
+		}
 	}
 
 	if params.Frames != nil && *params.Frames > 0 {
@@ -67,6 +77,30 @@ func (s *sVolcEngine) VideoCreate(ctx context.Context, request *ghttp.Request, f
 	} else if params.Duration != nil && *params.Duration > 0 {
 		submit.After.Seconds = *params.Duration
 	}
+
+	// 样片第二步: 样片只存在于第一步的上游账号中, 固定使用第一步的渠道和密钥; 是否含输入视频也以第一步为准
+	if draftId := draftTaskId(params); draftId != "" {
+
+		if submit.Pin, err = common.FindVideoTask(ctx, draftId); err != nil {
+			logger.Error(ctx, err)
+			return nil, err
+		}
+
+		if submit.Pin.JobId == "" || submit.Pin.JobId == "-" {
+			return nil, common.NewVideoTaskNotFound(draftId)
+		}
+
+		submit.Mask = map[string]string{submit.Pin.JobId: draftId}
+		submit.After.VideoMode = submit.Pin.VideoMode
+		submit.After.Seconds = submit.Pin.Seconds
+	}
+
+	if submit.Body, err = convUpstreamBody(request.GetBody(), submit.Pin); err != nil {
+		logger.Error(ctx, err)
+		return nil, &common.VideoNativeError{Status: 400, Code: "InvalidParameter", Message: "The request body is not a valid JSON object."}
+	}
+
+	submit.After.RequestData = util.ConvToMap(request.GetBody())
 
 	return common.SubmitVideoTask(ctx, submit, fallbackModelAgent, fallbackModel, retry...)
 }
@@ -120,30 +154,18 @@ func (s *sVolcEngine) VideoList(ctx context.Context, request *ghttp.Request, fal
 		pageSize = 500
 	}
 
+	if pageSize < 1 {
+		pageSize = 20
+	}
+
 	pageNum := request.GetQuery("page_num", 1).Int64()
 	if pageNum < 1 {
 		pageNum = 1
 	}
 
-	filter := bson.M{
-		"creator":    service.Session().GetSecretKey(ctx),
-		"status":     bson.M{"$ne": "deleted"},
-		"created_at": bson.M{"$gt": time.Now().Add(-7 * 24 * time.Hour).UnixMilli()},
-	}
-
-	if status := request.GetQuery("filter.status").String(); status != "" {
-		switch status {
-		case "running":
-			filter["status"] = "in_progress"
-		case "succeeded":
-			filter["status"] = "completed"
-		default:
-			filter["status"] = status
-		}
-	}
+	filter := videoListFilter(request.URL.Query(), service.Session().GetSecretKey(ctx), time.Now())
 
 	if filterModel := request.GetQuery("filter.model").String(); filterModel != "" {
-		filter["model"] = filterModel
 		modelName = filterModel
 	}
 
@@ -162,27 +184,12 @@ func (s *sVolcEngine) VideoList(ctx context.Context, request *ghttp.Request, fal
 		mak.InitTaskMAK(ctx, results[0])
 	}
 
-	listRes := smodel.VolcVideoListRes{
-		Total: int(paging.Total),
-	}
-
+	items := make([]map[string]any, 0, len(results))
 	for _, result := range results {
-		if res := convTaskVideoToVolcRes(ctx, result); res != nil {
-			listRes.Items = append(listRes.Items, res)
-		}
+		items = append(items, convTaskVideoToVolcRes(ctx, result))
 	}
 
-	if listRes.Items == nil {
-		listRes.Items = make([]*smodel.VolcVideoTaskRes, 0)
-	}
-
-	responseBytes, err = json.Marshal(listRes)
-	if err != nil {
-		logger.Error(ctx, err)
-		return nil, err
-	}
-
-	return responseBytes, nil
+	return gjson.MustEncode(map[string]any{"items": items, "total": paging.Total}), nil
 }
 
 // VideoRetrieve
@@ -213,14 +220,7 @@ func (s *sVolcEngine) VideoRetrieve(ctx context.Context, request *ghttp.Request,
 
 	mak.InitTaskMAK(ctx, taskVideo)
 
-	responseBytes, err = json.Marshal(convTaskVideoToVolcRes(ctx, taskVideo))
-	if err != nil {
-		logger.Error(ctx, err)
-		return nil, err
-	}
-
-	// 响应中的错误信息按 errors.ShieldErrorJson 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回
-	return errors.ShieldErrorJson(ctx, responseBytes), nil
+	return gjson.MustEncode(convTaskVideoToVolcRes(ctx, taskVideo)), nil
 }
 
 // VideoDelete 排队中的任务取消, 已结束的任务删除记录, 与官方一致; 运行中的任务由上游决定能否取消
@@ -303,125 +303,181 @@ func detectVideoMode(req *smodel.VolcVideoCreateReq) string {
 	return "no_video_input"
 }
 
-func convTaskVideoToVolcRes(ctx context.Context, task *entity.TaskVideo) *smodel.VolcVideoTaskRes {
+func isHttpUrl(rawUrl string) bool {
+	u, err := url.Parse(rawUrl)
+	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
 
-	status := "queued"
-	switch task.Status {
-	case "queued":
-		status = "queued"
-	case "in_progress":
-		status = "running"
-	case "completed":
-		status = "succeeded"
-	case "failed":
-		status = "failed"
+func draftTaskId(req *smodel.VolcVideoCreateReq) string {
+	for _, c := range req.Content {
+		if c.Type == "draft_task" && c.DraftTask != nil {
+			return c.DraftTask.Id
+		}
+	}
+	return ""
+}
+
+// 去掉回调地址, 并把样片任务号换成上游任务号, 其余字段逐字节保留
+func convUpstreamBody(body []byte, draft *entity.TaskVideo) ([]byte, error) {
+
+	fields := make(map[string]json.RawMessage)
+	if err := json.Unmarshal(body, &fields); err != nil {
+		return nil, err
+	}
+
+	if fields["callback_url"] == nil && draft == nil {
+		return body, nil
+	}
+
+	delete(fields, "callback_url")
+
+	if draft != nil {
+
+		var content []map[string]json.RawMessage
+		if err := json.Unmarshal(fields["content"], &content); err != nil {
+			return nil, err
+		}
+
+		for _, item := range content {
+			if item["draft_task"] != nil {
+				item["draft_task"] = gjson.MustEncode(smodel.VolcVideoDraftTask{Id: draft.JobId})
+			}
+		}
+
+		fields["content"] = gjson.MustEncode(content)
+	}
+
+	return json.Marshal(fields)
+}
+
+// 列表查询条件: 只包含当前密钥最近7天的任务
+func videoListFilter(query url.Values, creator string, now time.Time) bson.M {
+
+	conditions := bson.A{
+		// 旧任务没有保存厂商代码
+		bson.M{"provider_code": bson.M{"$in": bson.A{sconsts.PROVIDER_VOLC_ENGINE, nil, ""}}},
+	}
+
+	// 旧版后台会把转存到期的已完成任务改为 expired, 用完成时间区分
+	isCompleted := bson.M{"completed_at": bson.M{"$gt": 0}}
+
+	switch status := query.Get("filter.status"); status {
+	case "":
+		conditions = append(conditions, bson.M{"status": bson.M{"$ne": "deleted"}})
+	case "running":
+		conditions = append(conditions, bson.M{"status": "in_progress"})
+	case "succeeded":
+		conditions = append(conditions, bson.M{"$or": bson.A{bson.M{"status": "completed"}, bson.M{"$and": bson.A{bson.M{"status": "expired"}, isCompleted}}}})
 	case "expired":
-		status = "expired"
-	case "cancelled":
-		status = "cancelled"
+		conditions = append(conditions, bson.M{"status": "expired", "$nor": bson.A{isCompleted}})
+	case "deleted":
+		// 官方没有该状态, 已删除的任务不可查询
+		conditions = append(conditions, bson.M{"status": bson.M{"$in": bson.A{}}})
+	default:
+		conditions = append(conditions, bson.M{"status": status})
 	}
 
-	res := &smodel.VolcVideoTaskRes{
-		Id:          task.VideoId,
-		Model:       task.Model,
-		Status:      status,
-		CreatedAt:   task.CreatedAt / 1000,
-		UpdatedAt:   task.UpdatedAt / 1000,
-		Resolution:  volcReqString(task.RequestData, "resolution"),
-		Ratio:       volcReqString(task.RequestData, "ratio"),
-		ServiceTier: volcReqString(task.RequestData, "service_tier"),
-		Usage:       volcUsageFromResponse(task.ResponseData),
+	if taskIds := query["filter.task_ids"]; len(taskIds) > 0 {
+		conditions = append(conditions, bson.M{"video_id": bson.M{"$in": taskIds}})
 	}
 
-	if task.Seconds > 0 {
-		seconds := task.Seconds
-		res.Duration = &seconds
+	if modelName := query.Get("filter.model"); modelName != "" {
+		conditions = append(conditions, bson.M{"model": modelName})
 	}
 
-	if seed := volcReqInt64(task.RequestData, "seed"); seed != nil {
-		res.Seed = seed
+	switch serviceTier := query.Get("filter.service_tier"); serviceTier {
+	case "":
+	case "default":
+		conditions = append(conditions, bson.M{"request_data.service_tier": bson.M{"$in": bson.A{nil, "", "default"}}})
+	default:
+		conditions = append(conditions, bson.M{"request_data.service_tier": serviceTier})
 	}
 
-	if frames := volcReqInt(task.RequestData, "frames"); frames != nil {
-		res.Frames = frames
+	return bson.M{
+		"creator":    creator,
+		"created_at": bson.M{"$gt": now.Add(-7 * 24 * time.Hour).UnixMilli()},
+		"$and":       conditions,
+	}
+}
+
+// 以上游原始响应为底稿, 只替换任务号、模型名、状态和文件地址, 上游的实际分辨率、比例、种子等原样返回
+func convTaskVideoToVolcRes(ctx context.Context, task *entity.TaskVideo) map[string]any {
+
+	res := common.VideoUpstreamResponse(task)
+
+	// 上游响应还没有落库, 或者是网关构造的失败响应: 用请求参数补齐
+	if res["id"] == nil || res["created_at"] == nil {
+
+		res = map[string]any{
+			"created_at": task.CreatedAt / 1000,
+			"updated_at": task.UpdatedAt / 1000,
+		}
+
+		for _, key := range []string{"resolution", "ratio", "service_tier", "generate_audio", "seed", "frames", "draft", "output_format", "priority", "safety_identifier", "execution_expires_after"} {
+			if value := task.RequestData[key]; value != nil {
+				res[key] = value
+			}
+		}
+
+		if task.Seconds > 0 && res["frames"] == nil {
+			res["duration"] = task.Seconds
+		}
+
+		if task.Error != nil {
+			// 网关自身判定的失败(如提交结果不明), 文案按屏蔽规则处理
+			code, message := errors.ShieldError(ctx, task.Error.Code, task.Error.Message)
+			res["error"] = map[string]any{"code": code, "message": message}
+		}
 	}
 
-	if generateAudio := volcReqBool(task.RequestData, "generate_audio"); generateAudio != nil {
-		res.GenerateAudio = generateAudio
+	res["id"] = task.VideoId
+	res["model"] = task.Model
+	res["status"] = volcStatus(task)
+
+	if res["draft_task_id"] != nil {
+		if draftId := gjson.New(gjson.MustEncode(task.RequestData)).Get("content.0.draft_task.id").String(); draftId != "" {
+			res["draft_task_id"] = draftId
+		} else {
+			delete(res, "draft_task_id")
+		}
 	}
 
-	if task.VideoUrl != "" {
-		res.Content = &smodel.VolcVideoContentResult{VideoUrl: common.ResolveVideoUrl(task.VideoUrl)}
+	if res["status"] != "succeeded" {
+		return res
 	}
 
-	if task.Error != nil {
-		res.Error = &smodel.VolcVideoError{Code: task.Error.Code, Message: task.Error.Message}
+	content, _ := res["content"].(map[string]any)
+	if content == nil {
+		content = make(map[string]any)
+	}
+	res["content"] = content
+
+	if content["video_url"] = common.ResolveVideoUrl(task.VideoUrl); task.VideoUrl == "" {
+		delete(content, "video_url")
+	}
+
+	if content["last_frame_url"] != nil && task.LastFrameUrl != "" {
+		content["last_frame_url"] = common.ResolveVideoUrl(task.LastFrameUrl)
 	}
 
 	return res
 }
 
-func volcReqString(m map[string]any, key string) string {
-	if m == nil {
-		return ""
+func volcStatus(task *entity.TaskVideo) string {
+	switch task.Status {
+	case "in_progress":
+		return "running"
+	case "completed":
+		return "succeeded"
+	case "expired":
+		// 旧版后台会把转存到期的已完成任务改为 expired
+		if task.CompletedAt > 0 {
+			return "succeeded"
+		}
+		return "expired"
+	case "failed", "cancelled":
+		return task.Status
+	default:
+		return "queued"
 	}
-	return gconv.String(m[key])
-}
-
-func volcReqInt(m map[string]any, key string) *int {
-
-	if m == nil || m[key] == nil {
-		return nil
-	}
-
-	v := gconv.Int(m[key])
-	if v == 0 && gconv.String(m[key]) != "0" {
-		return nil
-	}
-
-	return &v
-}
-
-func volcReqInt64(m map[string]any, key string) *int64 {
-
-	if m == nil || m[key] == nil {
-		return nil
-	}
-
-	v := gconv.Int64(m[key])
-	if v == 0 && gconv.String(m[key]) != "0" {
-		return nil
-	}
-
-	return &v
-}
-
-func volcReqBool(m map[string]any, key string) *bool {
-
-	if m == nil || m[key] == nil {
-		return nil
-	}
-
-	v := gconv.Bool(m[key])
-
-	return &v
-}
-
-func volcUsageFromResponse(data map[string]any) *smodel.VolcVideoUsage {
-
-	if data == nil {
-		return nil
-	}
-
-	raw := data["usage"]
-	if raw == nil {
-		return nil
-	}
-
-	usage := &smodel.VolcVideoUsage{}
-	if err := json.Unmarshal(gjson.MustEncode(raw), usage); err != nil {
-		return nil
-	}
-
-	return usage
 }
