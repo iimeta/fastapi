@@ -16,6 +16,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/model"
 	"github.com/iimeta/fastapi/v2/internal/model/common"
+	"github.com/iimeta/fastapi/v2/utility/logger"
 )
 
 // 计算花费
@@ -1226,6 +1227,12 @@ func videoGeneration(ctx context.Context, mak *MAK, billingData *common.BillingD
 				break
 			}
 		}
+	}
+
+	// 没有匹配的档位也没有默认档位时不能中断流程, 记录错误便于补配置
+	if spend.VideoGeneration.Pricing == nil {
+		logger.Errorf(ctx, "videoGeneration model: %s no pricing matched, size: %s, resolution: %s, mode: %s", mak.ReqModel.Model, size, reqRes, mode)
+		spend.VideoGeneration.Pricing = new(common.VideoGenerationPricing)
 	}
 
 	spend.VideoGeneration.Seconds = billingData.Seconds

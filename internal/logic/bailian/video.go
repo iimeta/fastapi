@@ -4,32 +4,23 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
-	"slices"
 
 	"github.com/gogf/gf/v2/encoding/gjson"
-	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
 	"github.com/gogf/gf/v2/net/gtrace"
-	"github.com/gogf/gf/v2/os/gctx"
-	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/internal/consts"
-	"github.com/iimeta/fastapi/v2/internal/dao"
 	"github.com/iimeta/fastapi/v2/internal/errors"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/model"
 	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
 	"github.com/iimeta/fastapi/v2/internal/model/entity"
-	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
 	"github.com/iimeta/fastapi/v2/utility/util"
-	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 // VideoCreate
@@ -40,61 +31,31 @@ func (s *sBailian) VideoCreate(ctx context.Context, request *ghttp.Request, fall
 		logger.Debugf(ctx, "sBailian VideoCreate time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	var (
-		params = convVideoCreateRequest(request)
-		mak    = &common.MAK{
-			Model:              params.Model,
-			Endpoint:           consts.ENDPOINT_VIDEO_GENERATIONS,
-			FallbackModelAgent: fallbackModelAgent,
-			FallbackModel:      fallbackModel,
-		}
-		retryInfo *mcommon.Retry
-		attempt   *common.AttemptLog
-		totalTime int64
-		videoId   string
-	)
+	params := convVideoCreateRequest(request)
 
-	defer func() {
+	return common.SubmitVideoTask(ctx, &common.VideoSubmit{
+		Provider: sconsts.PROVIDER_BAILIAN,
+		Model:    params.Model,
+		Body:     request.GetBody(),
+		After: mcommon.AfterHandler{
+			Prompt:    params.Input.Prompt,
+			Seconds:   videoSeconds(params),
+			Size:      videoSize(params),
+			VideoMode: detectVideoMode(params),
+		},
+		Response: func(videoId string, upstream []byte) []byte {
 
-		totalTime = gtime.TimestampMilli() - now
-
-		if mak.ReqModel != nil && mak.RealModel != nil {
-			if err := grpool.Add(gctx.NeverDone(ctx), func(ctx context.Context) {
-
-				afterHandler := &mcommon.AfterHandler{
-					Action:       consts.ACTION_CREATE,
-					IsAsync:      true,
-					VideoId:      videoId,
-					Prompt:       params.Input.Prompt,
-					Seconds:      videoSeconds(params),
-					Size:         videoSize(params),
-					VideoMode:    detectVideoMode(params),
-					RequestData:  util.ConvToMap(request.GetBody()),
-					ResponseData: util.ConvToMap(responseBytes),
-					Error:        err,
-					RetryInfo:    retryInfo,
-					TotalTime:    totalTime,
-				}
-
-				common.FinishAttempt(ctx, now, attempt, afterHandler)
-				common.AfterHandler(ctx, mak, afterHandler)
-
-			}); err != nil {
-				logger.Error(ctx, err)
+			status := gjson.New(upstream).Get("output.task_status").String()
+			if status == "" {
+				status = "PENDING"
 			}
-		}
-	}()
 
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return nil, err
-	}
-
-	videoId = "video_" + gtrace.GetTraceID(ctx)
-
-	responseBytes = gjson.MustEncode(map[string]any{"output": map[string]any{"task_id": videoId, "task_status": "PENDING"}})
-
-	return responseBytes, nil
+			return gjson.MustEncode(map[string]any{
+				"output":     map[string]any{"task_id": videoId, "task_status": status},
+				"request_id": gtrace.GetTraceID(ctx),
+			})
+		},
+	}, fallbackModelAgent, fallbackModel, retry...)
 }
 
 // VideoRetrieve
@@ -105,145 +66,28 @@ func (s *sBailian) VideoRetrieve(ctx context.Context, request *ghttp.Request, ta
 		logger.Debugf(ctx, "sBailian VideoRetrieve time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	var (
-		mak = &common.MAK{
-			FallbackModelAgent: fallbackModelAgent,
-			FallbackModel:      fallbackModel,
-		}
-		retryInfo      *mcommon.Retry
-		attempt        *common.AttemptLog
-		totalTime      int64
-		responseHeader http.Header
-	)
+	mak := &common.MAK{}
 
 	defer func() {
-
-		totalTime = gtime.TimestampMilli() - now
-
-		if mak.ReqModel != nil && mak.RealModel != nil {
-			if err := grpool.Add(gctx.NeverDone(ctx), func(ctx context.Context) {
-
-				after := &mcommon.AfterHandler{
-					Action:       consts.ACTION_RETRIEVE,
-					VideoId:      taskId,
-					RequestData:  map[string]any{"task_id": taskId},
-					ResponseData: util.ConvToMap(responseBytes),
-					Error:        err,
-					RetryInfo:    retryInfo,
-					TotalTime:    totalTime,
-				}
-				common.FinishAttempt(ctx, now, attempt, after)
-				common.AfterHandler(ctx, mak, after)
-
-			}); err != nil {
-				logger.Error(ctx, err)
-			}
-		}
+		common.LogVideoTask(ctx, mak, now, &mcommon.AfterHandler{
+			Action:       consts.ACTION_RETRIEVE,
+			VideoId:      taskId,
+			RequestData:  map[string]any{"task_id": taskId},
+			ResponseData: util.ConvToMap(responseBytes),
+			Error:        err,
+		})
 	}()
 
-	taskVideo, err := dao.TaskVideo.FindOne(ctx, bson.M{"video_id": taskId, "creator": service.Session().GetSecretKey(ctx)})
-	if err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			err = errors.NewError(404, "invalid_request_error", "Video with id '"+taskId+"' not found.", "invalid_request_error", nil)
-		}
-		logger.Error(ctx, err)
-		return nil, err
-	}
-
-	mak.Model = taskVideo.Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return nil, err
-	}
-
-	// 后台任务已轮询到结果则直接返回落库的官方响应, 否则实时查询上游
-	if responseBytes = convTaskVideoToBailianRes(ctx, taskVideo); responseBytes != nil {
-		// 响应中的错误信息按 errors.ShieldErrorJson 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回
-		return errors.ShieldErrorJson(ctx, responseBytes), nil
-	}
-
-	responseBytes, responseHeader, err = common.NewAdapterOfficial(ctx, mak, false).VideoRetrieveOfficial(ctx, taskId)
+	taskVideo, err := common.FindVideoTask(ctx, taskId)
 	if err != nil {
 		logger.Error(ctx, err)
-
-		// 记录错误次数和禁用
-		service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
-
-		isRetry, isDisabled := common.IsNeedRetry(err)
-
-		if isDisabled {
-			// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
-			disabledErrMsg := err.Error()
-			if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-
-				service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
-
-			}, nil); err != nil {
-				logger.Error(ctx, err)
-			}
-		}
-
-		if isRetry {
-
-			if common.IsMaxRetry(mak.AgentTotal, len(retry)) {
-
-				if service.Session().GetModelAgentBillingMethod(ctx) == 2 && slices.Contains(mak.RealModel.Pricing.BillingMethods, 1) {
-					service.Session().SaveModelAgentBillingMethod(ctx, 1)
-					retry = []int{}
-				} else {
-
-					if mak.RealModel.IsEnableFallback {
-
-						if mak.RealModel.FallbackConfig.ModelAgent != "" && mak.RealModel.FallbackConfig.ModelAgent != mak.ModelAgent.Id && fallbackModelAgent == nil {
-							if fallbackModelAgent, _ = service.ModelAgent().GetFallback(ctx, mak.RealModel); fallbackModelAgent != nil {
-								retryInfo = &mcommon.Retry{
-									IsRetry:    true,
-									RetryCount: len(retry),
-									ErrMsg:     err.Error(),
-								}
-
-								attempt = common.CaptureAttempt(ctx, now, totalTime)
-								return s.VideoRetrieve(g.RequestFromCtx(ctx).GetCtx(), request, taskId, fallbackModelAgent, fallbackModel)
-							}
-						}
-
-						if mak.RealModel.FallbackConfig.Model != "" && fallbackModel == nil {
-							if fallbackModel, _ = service.Model().GetFallbackModel(ctx, mak.RealModel); fallbackModel != nil {
-								retryInfo = &mcommon.Retry{
-									IsRetry:    true,
-									RetryCount: len(retry),
-									ErrMsg:     err.Error(),
-								}
-
-								attempt = common.CaptureAttempt(ctx, now, totalTime)
-								return s.VideoRetrieve(g.RequestFromCtx(ctx).GetCtx(), request, taskId, nil, fallbackModel)
-							}
-						}
-					}
-
-					return nil, err
-				}
-			}
-
-			retryInfo = &mcommon.Retry{
-				IsRetry:    true,
-				RetryCount: len(retry),
-				ErrMsg:     err.Error(),
-			}
-
-			attempt = common.CaptureAttempt(ctx, now, totalTime)
-			return s.VideoRetrieve(g.RequestFromCtx(ctx).GetCtx(), request, taskId, fallbackModelAgent, fallbackModel, append(retry, 1)...)
-		}
-
 		return nil, err
 	}
 
-	// 响应头透传
-	common.WritePassthroughHeaders(ctx, mak.Passthrough, responseHeader)
+	mak.InitTaskMAK(ctx, taskVideo)
 
 	// 响应中的错误信息按 errors.ShieldErrorJson 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回
-	return errors.ShieldErrorJson(ctx, responseBytes), nil
+	return errors.ShieldErrorJson(ctx, convTaskVideoToBailianRes(ctx, taskVideo)), nil
 }
 
 func convVideoCreateRequest(request *ghttp.Request) *smodel.BailianVideoCreateReq {
@@ -302,7 +146,7 @@ func detectVideoMode(req *smodel.BailianVideoCreateReq) string {
 func convTaskVideoToBailianRes(ctx context.Context, task *entity.TaskVideo) []byte {
 
 	res := &smodel.BailianVideoTaskRes{
-		RequestId: task.VideoId,
+		RequestId: gtrace.GetTraceID(ctx),
 		Output: &smodel.BailianVideoOutput{
 			TaskId:     task.VideoId,
 			TaskStatus: bailianStatus(task.Status),
@@ -356,8 +200,10 @@ func bailianStatus(status string) string {
 		return "SUCCEEDED"
 	case "failed":
 		return "FAILED"
-	case "deleted", "expired":
+	case "cancelled":
 		return "CANCELED"
+	case "expired":
+		return "UNKNOWN"
 	default:
 		return "PENDING"
 	}
@@ -397,7 +243,7 @@ func bailianUsageFromTask(task *entity.TaskVideo) *smodel.BailianVideoUsage {
 		Duration:            float64(task.Seconds),
 		OutputVideoDuration: float64(task.Seconds),
 		Fps:                 30,
-		SR:                  bailianSR(task.RequestData),
+		SR:                  json.Number(gconv.String(bailianSR(task.RequestData))),
 		Ratio:               bailianParamString(task.RequestData, "ratio", "16:9"),
 	}
 }

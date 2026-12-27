@@ -70,6 +70,7 @@ func (s *sMiniMax) VideoCreate(ctx context.Context, request *ghttp.Request, fall
 				afterHandler := &mcommon.AfterHandler{
 					Action:       consts.ACTION_CREATE,
 					IsAsync:      true,
+					VideoFormat:  consts.VIDEO_FORMAT_OFFICIAL,
 					VideoId:      videoId,
 					Prompt:       videoPrompt(params),
 					Seconds:      videoSeconds(params),
@@ -155,12 +156,7 @@ func (s *sMiniMax) VideoRetrieve(ctx context.Context, request *ghttp.Request, ta
 		return nil, err
 	}
 
-	mak.Model = taskVideo.Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return nil, err
-	}
+	mak.InitTaskMAK(ctx, taskVideo)
 
 	if taskVideo.Error != nil {
 		taskVideo.Error.Code, taskVideo.Error.Message = errors.ShieldError(ctx, taskVideo.Error.Code, taskVideo.Error.Message)

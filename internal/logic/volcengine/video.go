@@ -4,18 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"math"
-	"net/http"
-	"slices"
 	"time"
 
 	"github.com/gogf/gf/v2/encoding/gjson"
-	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
-	"github.com/gogf/gf/v2/net/gtrace"
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/util/gconv"
+	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/dao"
@@ -29,7 +26,6 @@ import (
 	"github.com/iimeta/fastapi/v2/utility/logger"
 	"github.com/iimeta/fastapi/v2/utility/util"
 	"go.mongodb.org/mongo-driver/v2/bson"
-	"go.mongodb.org/mongo-driver/v2/mongo"
 )
 
 type sVolcEngine struct{}
@@ -50,66 +46,29 @@ func (s *sVolcEngine) VideoCreate(ctx context.Context, request *ghttp.Request, f
 		logger.Debugf(ctx, "sVolcEngine VideoCreate time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	var (
-		params = convCreateRequest(request)
-		mak    = &common.MAK{
-			Model:              params.Model,
-			Endpoint:           consts.ENDPOINT_VIDEO_GENERATIONS,
-			FallbackModelAgent: fallbackModelAgent,
-			FallbackModel:      fallbackModel,
-		}
-		retryInfo *mcommon.Retry
-		attempt   *common.AttemptLog
-		totalTime int64
-		videoId   string
-	)
+	params := convCreateRequest(request)
 
-	defer func() {
-
-		totalTime = gtime.TimestampMilli() - now
-
-		if mak.ReqModel != nil && mak.RealModel != nil {
-			if err := grpool.Add(gctx.NeverDone(ctx), func(ctx context.Context) {
-
-				afterHandler := &mcommon.AfterHandler{
-					Action:             consts.ACTION_CREATE,
-					IsAsync:            true,
-					VideoId:            videoId,
-					VideoMode:          detectVideoMode(params),
-					IsVolcEngine:       true,
-					VolcVideoCreateReq: params,
-					RequestData:        util.ConvToMap(request.GetBody()),
-					ResponseData:       util.ConvToMap(responseBytes),
-					Error:              err,
-					RetryInfo:          retryInfo,
-					TotalTime:          totalTime,
-				}
-
-				if params.Frames != nil && *params.Frames > 0 {
-					afterHandler.Seconds = int(math.Ceil(float64(*params.Frames) / 24))
-				} else if params.Duration != nil && *params.Duration > 0 {
-					afterHandler.Seconds = *params.Duration
-				}
-
-				common.FinishAttempt(ctx, now, attempt, afterHandler)
-				common.AfterHandler(ctx, mak, afterHandler)
-
-			}); err != nil {
-				logger.Error(ctx, err)
-			}
-		}
-	}()
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return nil, err
+	submit := &common.VideoSubmit{
+		Provider: sconsts.PROVIDER_VOLC_ENGINE,
+		Model:    params.Model,
+		Body:     request.GetBody(),
+		After: mcommon.AfterHandler{
+			VideoMode:          detectVideoMode(params),
+			IsVolcEngine:       true,
+			VolcVideoCreateReq: params,
+		},
+		Response: func(videoId string, upstream []byte) []byte {
+			return gjson.MustEncode(map[string]any{"id": videoId})
+		},
 	}
 
-	videoId = "video_" + gtrace.GetTraceID(ctx)
+	if params.Frames != nil && *params.Frames > 0 {
+		submit.After.Seconds = int(math.Ceil(float64(*params.Frames) / 24))
+	} else if params.Duration != nil && *params.Duration > 0 {
+		submit.After.Seconds = *params.Duration
+	}
 
-	responseBytes = gjson.MustEncode(map[string]any{"id": videoId, "status": "queued"})
-
-	return responseBytes, nil
+	return common.SubmitVideoTask(ctx, submit, fallbackModelAgent, fallbackModel, retry...)
 }
 
 // VideoList
@@ -168,6 +127,7 @@ func (s *sVolcEngine) VideoList(ctx context.Context, request *ghttp.Request, fal
 
 	filter := bson.M{
 		"creator":    service.Session().GetSecretKey(ctx),
+		"status":     bson.M{"$ne": "deleted"},
 		"created_at": bson.M{"$gt": time.Now().Add(-7 * 24 * time.Hour).UnixMilli()},
 	}
 
@@ -177,8 +137,6 @@ func (s *sVolcEngine) VideoList(ctx context.Context, request *ghttp.Request, fal
 			filter["status"] = "in_progress"
 		case "succeeded":
 			filter["status"] = "completed"
-		case "cancelled":
-			filter["status"] = "deleted"
 		default:
 			filter["status"] = status
 		}
@@ -200,16 +158,8 @@ func (s *sVolcEngine) VideoList(ctx context.Context, request *ghttp.Request, fal
 		return nil, err
 	}
 
-	if len(results) > 0 && modelName == "" {
-		modelName = results[0].Model
-		mak.Model = modelName
-	}
-
-	if modelName != "" {
-		if err = mak.InitMAK(ctx); err != nil {
-			logger.Error(ctx, err)
-			return nil, err
-		}
+	if len(results) > 0 {
+		mak.InitTaskMAK(ctx, results[0])
 	}
 
 	listRes := smodel.VolcVideoListRes{
@@ -243,158 +193,37 @@ func (s *sVolcEngine) VideoRetrieve(ctx context.Context, request *ghttp.Request,
 		logger.Debugf(ctx, "sVolcEngine VideoRetrieve time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	var (
-		mak = &common.MAK{
-			FallbackModelAgent: fallbackModelAgent,
-			FallbackModel:      fallbackModel,
-		}
-		retryInfo      *mcommon.Retry
-		attempt        *common.AttemptLog
-		totalTime      int64
-		responseHeader http.Header
-	)
+	mak := &common.MAK{}
 
 	defer func() {
-
-		totalTime = gtime.TimestampMilli() - now
-
-		if mak.ReqModel != nil && mak.RealModel != nil {
-			if err := grpool.Add(gctx.NeverDone(ctx), func(ctx context.Context) {
-
-				after := &mcommon.AfterHandler{
-					Action:       consts.ACTION_RETRIEVE,
-					VideoId:      taskId,
-					RequestData:  map[string]any{"task_id": taskId},
-					ResponseData: util.ConvToMap(responseBytes),
-					Error:        err,
-					RetryInfo:    retryInfo,
-					TotalTime:    totalTime,
-				}
-				common.FinishAttempt(ctx, now, attempt, after)
-				common.AfterHandler(ctx, mak, after)
-
-			}); err != nil {
-				logger.Error(ctx, err)
-			}
-		}
+		common.LogVideoTask(ctx, mak, now, &mcommon.AfterHandler{
+			Action:       consts.ACTION_RETRIEVE,
+			VideoId:      taskId,
+			RequestData:  map[string]any{"task_id": taskId},
+			ResponseData: util.ConvToMap(responseBytes),
+			Error:        err,
+		})
 	}()
 
-	taskVideo, err := dao.TaskVideo.FindOne(ctx, bson.M{"video_id": taskId, "creator": service.Session().GetSecretKey(ctx)})
-	if err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			err = errors.NewError(404, "invalid_request_error", "Video with id '"+taskId+"' not found.", "invalid_request_error", nil)
-		}
-		logger.Error(ctx, err)
-		return nil, err
-	}
-
-	mak.Model = taskVideo.Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return nil, err
-	}
-
-	volcRes := convTaskVideoToVolcRes(ctx, taskVideo)
-	if volcRes == nil {
-
-		responseBytes, responseHeader, err = common.NewAdapterOfficial(ctx, mak, false).VideoRetrieveOfficial(ctx, taskId)
-		if err != nil {
-			logger.Error(ctx, err)
-
-			// 记录错误次数和禁用
-			service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
-
-			isRetry, isDisabled := common.IsNeedRetry(err)
-
-			if isDisabled {
-				// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
-				disabledErrMsg := err.Error()
-				if err := grpool.AddWithRecover(gctx.NeverDone(ctx), func(ctx context.Context) {
-
-					service.ModelAgent().DisabledKey(ctx, mak.Key, disabledErrMsg)
-
-				}, nil); err != nil {
-					logger.Error(ctx, err)
-				}
-			}
-
-			if isRetry {
-
-				if common.IsMaxRetry(mak.AgentTotal, len(retry)) {
-
-					if service.Session().GetModelAgentBillingMethod(ctx) == 2 && slices.Contains(mak.RealModel.Pricing.BillingMethods, 1) {
-						service.Session().SaveModelAgentBillingMethod(ctx, 1)
-						retry = []int{}
-					} else {
-
-						if mak.RealModel.IsEnableFallback {
-
-							if mak.RealModel.FallbackConfig.ModelAgent != "" && mak.RealModel.FallbackConfig.ModelAgent != mak.ModelAgent.Id && fallbackModelAgent == nil {
-								if fallbackModelAgent, _ = service.ModelAgent().GetFallback(ctx, mak.RealModel); fallbackModelAgent != nil {
-									retryInfo = &mcommon.Retry{
-										IsRetry:    true,
-										RetryCount: len(retry),
-										ErrMsg:     err.Error(),
-									}
-
-									attempt = common.CaptureAttempt(ctx, now, totalTime)
-									return s.VideoRetrieve(g.RequestFromCtx(ctx).GetCtx(), request, taskId, fallbackModelAgent, fallbackModel)
-								}
-							}
-
-							if mak.RealModel.FallbackConfig.Model != "" && fallbackModel == nil {
-								if fallbackModel, _ = service.Model().GetFallbackModel(ctx, mak.RealModel); fallbackModel != nil {
-									retryInfo = &mcommon.Retry{
-										IsRetry:    true,
-										RetryCount: len(retry),
-										ErrMsg:     err.Error(),
-									}
-
-									attempt = common.CaptureAttempt(ctx, now, totalTime)
-									return s.VideoRetrieve(g.RequestFromCtx(ctx).GetCtx(), request, taskId, nil, fallbackModel)
-								}
-							}
-						}
-
-						return nil, err
-					}
-				}
-
-				retryInfo = &mcommon.Retry{
-					IsRetry:    true,
-					RetryCount: len(retry),
-					ErrMsg:     err.Error(),
-				}
-
-				attempt = common.CaptureAttempt(ctx, now, totalTime)
-				return s.VideoRetrieve(g.RequestFromCtx(ctx).GetCtx(), request, taskId, fallbackModelAgent, fallbackModel, append(retry, 1)...)
-			}
-
-			return nil, err
-		}
-
-		volcRes = &smodel.VolcVideoTaskRes{}
-		if err = json.Unmarshal(responseBytes, &volcRes); err != nil {
-			logger.Error(ctx, err)
-			return nil, err
-		}
-	}
-
-	responseBytes, err = json.Marshal(volcRes)
+	taskVideo, err := common.FindVideoTask(ctx, taskId)
 	if err != nil {
 		logger.Error(ctx, err)
 		return nil, err
 	}
 
-	// 响应头透传
-	common.WritePassthroughHeaders(ctx, mak.Passthrough, responseHeader)
+	mak.InitTaskMAK(ctx, taskVideo)
+
+	responseBytes, err = json.Marshal(convTaskVideoToVolcRes(ctx, taskVideo))
+	if err != nil {
+		logger.Error(ctx, err)
+		return nil, err
+	}
 
 	// 响应中的错误信息按 errors.ShieldErrorJson 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回
 	return errors.ShieldErrorJson(ctx, responseBytes), nil
 }
 
-// VideoDelete
+// VideoDelete 排队中的任务取消, 已结束的任务删除记录, 与官方一致; 运行中的任务由上游决定能否取消
 func (s *sVolcEngine) VideoDelete(ctx context.Context, request *ghttp.Request, taskId string, fallbackModelAgent *model.ModelAgent, fallbackModel *model.Model, retry ...int) (err error) {
 
 	now := gtime.TimestampMilli()
@@ -402,61 +231,37 @@ func (s *sVolcEngine) VideoDelete(ctx context.Context, request *ghttp.Request, t
 		logger.Debugf(ctx, "sVolcEngine VideoDelete time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	var (
-		mak = &common.MAK{
-			FallbackModelAgent: fallbackModelAgent,
-			FallbackModel:      fallbackModel,
-		}
-		retryInfo *mcommon.Retry
-		attempt   *common.AttemptLog
-		totalTime int64
-	)
+	mak := &common.MAK{}
 
 	defer func() {
-
-		totalTime = gtime.TimestampMilli() - now
-
-		if mak.ReqModel != nil && mak.RealModel != nil {
-			if err := grpool.Add(gctx.NeverDone(ctx), func(ctx context.Context) {
-
-				after := &mcommon.AfterHandler{
-					Action:      consts.ACTION_DELETE,
-					VideoId:     taskId,
-					RequestData: map[string]any{"task_id": taskId},
-					Error:       err,
-					RetryInfo:   retryInfo,
-					TotalTime:   totalTime,
-				}
-				common.FinishAttempt(ctx, now, attempt, after)
-				common.AfterHandler(ctx, mak, after)
-
-			}); err != nil {
-				logger.Error(ctx, err)
-			}
-		}
+		common.LogVideoTask(ctx, mak, now, &mcommon.AfterHandler{
+			Action:      consts.ACTION_DELETE,
+			VideoId:     taskId,
+			RequestData: map[string]any{"task_id": taskId},
+			Error:       err,
+		})
 	}()
 
-	taskVideo, err := dao.TaskVideo.FindOne(ctx, bson.M{"video_id": taskId, "creator": service.Session().GetSecretKey(ctx)})
+	taskVideo, err := common.FindVideoTask(ctx, taskId)
 	if err != nil {
-		if errors.Is(err, mongo.ErrNoDocuments) {
-			err = errors.NewError(404, "invalid_request_error", "Video with id '"+taskId+"' not found.", "invalid_request_error", nil)
+		logger.Error(ctx, err)
+		return err
+	}
+
+	mak.InitTaskMAK(ctx, taskVideo)
+
+	if common.IsVideoTaskFinished(taskVideo.Status) {
+		if err = common.DeleteVideoTask(ctx, taskVideo); err != nil {
+			logger.Error(ctx, err)
 		}
-		logger.Error(ctx, err)
 		return err
 	}
 
-	mak.Model = taskVideo.Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return err
-	}
-
-	if err := dao.TaskVideo.UpdateById(ctx, taskVideo.Id, bson.M{"status": "cancelled", "video_url": "", "file_name": "", "file_path": ""}); err != nil {
+	if err = common.CancelVideoTask(ctx, taskVideo); err != nil {
 		logger.Error(ctx, err)
 	}
 
-	return nil
+	return err
 }
 
 func convModel(request *ghttp.Request) string {
@@ -512,7 +317,7 @@ func convTaskVideoToVolcRes(ctx context.Context, task *entity.TaskVideo) *smodel
 		status = "failed"
 	case "expired":
 		status = "expired"
-	case "deleted":
+	case "cancelled":
 		status = "cancelled"
 	}
 

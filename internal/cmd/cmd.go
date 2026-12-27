@@ -36,6 +36,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/controller/volcengine"
 	"github.com/iimeta/fastapi/v2/internal/controller/xai"
 	"github.com/iimeta/fastapi/v2/internal/errors"
+	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/model"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
@@ -261,6 +262,9 @@ func beforeServeHook(r *ghttp.Request) {
 func middleware(r *ghttp.Request) {
 
 	if config.Cfg.ServiceUnavailable.Open && !util.IpListContainsAll(util.GetClientIps(r), config.Cfg.ServiceUnavailable.IpWhitelist) {
+		if common.WriteVideoNativeError(r, errors.ERR_SERVICE_UNAVAILABLE) {
+			r.Exit()
+		}
 		err := errors.Error(r.GetCtx(), errors.ERR_SERVICE_UNAVAILABLE)
 		r.Response.Header().Set("Content-Type", "application/json")
 		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
@@ -314,6 +318,9 @@ func middleware(r *ghttp.Request) {
 	}
 
 	if secretKey == "" {
+		if common.WriteVideoNativeError(r, errors.ERR_NOT_API_KEY) {
+			r.Exit()
+		}
 		err := errors.Error(r.GetCtx(), errors.ERR_NOT_API_KEY)
 		r.Response.Header().Set("Content-Type", "application/json")
 		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
@@ -327,6 +334,9 @@ func middleware(r *ghttp.Request) {
 	calcReceiveTime(r)
 
 	if err := service.Auth().Authenticator(r.GetCtx(), secretKey); err != nil {
+		if common.WriteVideoNativeError(r, err) {
+			r.Exit()
+		}
 		err := errors.Error(r.GetCtx(), err)
 		r.Response.Header().Set("Content-Type", "application/json")
 		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
@@ -420,6 +430,10 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 			if config.Cfg.Debug.Open {
 				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, skip json error for sse, error: %v", r.GetUrl(), gjson.MustEncodeString(err))
 			}
+			return
+		}
+
+		if common.WriteVideoNativeError(r, err) {
 			return
 		}
 

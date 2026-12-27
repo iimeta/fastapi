@@ -37,7 +37,8 @@ func ResolveVideoUrl(videoUrl string) string {
 		return ""
 	}
 
-	if config.Cfg.VideoTask != nil && config.Cfg.VideoTask.IsEnableStorage {
+	// 转存失败时保存的是上游完整地址, 不能再拼接访问地址前缀
+	if config.Cfg.VideoTask != nil && config.Cfg.VideoTask.IsEnableStorage && !gstr.HasPrefix(videoUrl, "http://") && !gstr.HasPrefix(videoUrl, "https://") {
 		if config.Cfg.VideoTask.StorageBaseUrl != "" {
 			if gstr.HasSuffix(config.Cfg.VideoTask.StorageBaseUrl, "/") {
 				videoUrl = gstr.TrimLeftStr(videoUrl, "/")

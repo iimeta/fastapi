@@ -72,6 +72,7 @@ func (s *sXAI) VideoCreate(ctx context.Context, request *ghttp.Request, fallback
 				afterHandler := &mcommon.AfterHandler{
 					Action:       consts.ACTION_CREATE,
 					IsAsync:      true,
+					VideoFormat:  consts.VIDEO_FORMAT_OFFICIAL,
 					VideoId:      videoId,
 					Prompt:       params.Prompt,
 					Seconds:      videoSeconds(params),
@@ -159,12 +160,7 @@ func (s *sXAI) VideoRetrieve(ctx context.Context, request *ghttp.Request, reques
 		return nil, err
 	}
 
-	mak.Model = taskVideo.Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return nil, err
-	}
+	mak.InitTaskMAK(ctx, taskVideo)
 
 	if responseBytes = convTaskVideoToXAIRes(ctx, taskVideo); responseBytes != nil {
 		// 响应中的错误信息按 errors.ShieldErrorJson 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回

@@ -20,7 +20,7 @@ type TaskVideo struct {
 	Prompt             string             `bson:"prompt,omitempty"`                // 提示
 	Progress           int                `bson:"progress,omitempty"`              // 进度
 	RemixedFromVideoId string             `bson:"remixed_from_video_id,omitempty"` // 混合ID
-	Status             string             `bson:"status,omitempty"`                // 状态[queued:排队中, in_progress:进行中, completed:已完成, failed:已失败, expired:已过期, deleted:已删除]
+	Status             string             `bson:"status,omitempty"`                // 状态[queued:排队中, in_progress:进行中, completed:已完成, failed:已失败, expired:已过期, cancelled:已取消, deleted:已删除]
 	CompletedAt        int64              `bson:"completed_at,omitempty"`          // 完成时间
 	ExpiresAt          int64              `bson:"expires_at,omitempty"`            // 过期时间
 	VideoUrl           string             `bson:"video_url,omitempty"`             // 视频地址
@@ -32,6 +32,11 @@ type TaskVideo struct {
 	Error              *smodel.VideoError `bson:"error,omitempty"`                 // 错误信息
 	ModelAgentId       string             `bson:"model_agent_id,omitempty"`        // 模型代理ID
 	ModelAgent         *ModelAgent        `bson:"model_agent,omitempty"`           // 模型代理信息
+	ProviderCode       string             `bson:"provider_code,omitempty"`         // 提交时渠道的厂商代码, 用于解析任务号和选择查询接口
+	Format             string             `bson:"format,omitempty"`                // 请求数据的格式[openai:OpenAI格式, official:厂商官方格式], 旧任务为空
+	Key                string             `bson:"key,omitempty"`                   // 提交时使用的上游密钥, 后续查询、取消固定使用
+	SubmittedAt        int64              `bson:"submitted_at,omitempty"`          // 向上游提交的时间, 有值但没有上游任务ID表示提交结果不明, 不能自动重提
+	VideoMode          string             `bson:"video_mode,omitempty"`            // 是否含输入视频[no_video_input:不含视频, has_video_input:包含视频]
 	Rid                int                `bson:"rid,omitempty"`                   // 代理商ID
 	Creator            string             `bson:"creator,omitempty"`               // 创建人
 	Updater            string             `bson:"updater,omitempty"`               // 更新人

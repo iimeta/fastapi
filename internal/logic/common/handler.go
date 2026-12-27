@@ -390,18 +390,8 @@ func videoHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 
 	if after.RetryInfo == nil && (after.Error == nil || IsBillableAborted(after.Error, after.Usage)) {
 
-		billingData := &mcommon.BillingData{
-			Seconds:            after.Seconds,
-			Size:               after.Size,
-			Resolution:         after.Resolution,
-			VideoMode:          after.VideoMode,
-			IsAborted:          IsBillableAborted(after.Error, after.Usage),
-			IsVolcEngine:       after.IsVolcEngine,
-			VolcVideoCreateReq: after.VolcVideoCreateReq,
-		}
-
 		// 计算花费
-		after.Spend = Billing(ctx, mak, billingData)
+		after.Spend = videoBilling(ctx, mak, after)
 
 		if after.IsAsync || after.Action == consts.ACTION_LIST || after.Action == consts.ACTION_RETRIEVE || after.Action == consts.ACTION_CONTENT || after.Action == consts.ACTION_DELETE {
 			after.Spend.TotalSpendTokens = 0
@@ -417,45 +407,8 @@ func videoHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 			}
 		}
 
-		if after.Action == consts.ACTION_CREATE || after.Action == consts.ACTION_REMIX {
-
-			taskVideo := do.TaskVideo{
-				TraceId:            gtrace.GetTraceID(ctx),
-				UserId:             service.Session().GetUserId(ctx),
-				AppId:              service.Session().GetAppId(ctx),
-				Model:              mak.ReqModel.Name,
-				Action:             after.Action,
-				VideoId:            after.VideoId,
-				Prompt:             after.Prompt,
-				Status:             "queued",
-				RequestData:        after.RequestData,
-				InputFilePaths:     after.InputFilePaths,
-				RemixedFromVideoId: after.RemixedFromVideoId,
-				Rid:                service.Session().GetRid(ctx),
-				Creator:            service.Session().GetSecretKey(ctx),
-			}
-
-			if after.Spend.VideoGeneration != nil {
-				taskVideo.Seconds = after.Spend.VideoGeneration.Seconds
-				if after.Spend.VideoGeneration.Pricing != nil {
-					taskVideo.Width = after.Spend.VideoGeneration.Pricing.Width
-					taskVideo.Height = after.Spend.VideoGeneration.Pricing.Height
-				}
-			}
-
-			if mak.ModelAgent != nil {
-				taskVideo.ModelAgentId = mak.ModelAgent.Id
-				taskVideo.ModelAgent = &do.ModelAgent{
-					ProviderId: mak.ModelAgent.ProviderId,
-					Name:       mak.ModelAgent.Name,
-					BaseUrl:    mak.ModelAgent.BaseUrl,
-					Path:       mak.ModelAgent.Path,
-					Weight:     mak.ModelAgent.Weight,
-					Remark:     mak.ModelAgent.Remark,
-				}
-			}
-
-			if _, err := dao.TaskVideo.Insert(ctx, taskVideo); err != nil {
+		if (after.Action == consts.ACTION_CREATE || after.Action == consts.ACTION_REMIX) && !after.IsTaskSaved {
+			if _, err := dao.TaskVideo.Insert(ctx, newTaskVideo(ctx, mak, after)); err != nil {
 				logger.Error(ctx, err)
 			}
 		}
@@ -499,6 +452,66 @@ func videoHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 		RetryInfo:          after.RetryInfo,
 		Spend:              after.Spend,
 	})
+}
+
+func videoBilling(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) mcommon.Spend {
+	return Billing(ctx, mak, &mcommon.BillingData{
+		Seconds:            after.Seconds,
+		Size:               after.Size,
+		Resolution:         after.Resolution,
+		VideoMode:          after.VideoMode,
+		IsAborted:          IsBillableAborted(after.Error, after.Usage),
+		IsVolcEngine:       after.IsVolcEngine,
+		VolcVideoCreateReq: after.VolcVideoCreateReq,
+	})
+}
+
+func newTaskVideo(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) do.TaskVideo {
+
+	taskVideo := do.TaskVideo{
+		TraceId:            gtrace.GetTraceID(ctx),
+		UserId:             service.Session().GetUserId(ctx),
+		AppId:              service.Session().GetAppId(ctx),
+		Model:              mak.ReqModel.Name,
+		Action:             after.Action,
+		VideoId:            after.VideoId,
+		Prompt:             after.Prompt,
+		Status:             "queued",
+		RequestData:        after.RequestData,
+		InputFilePaths:     after.InputFilePaths,
+		RemixedFromVideoId: after.RemixedFromVideoId,
+		ProviderCode:       GetProviderCode(ctx, mak.Provider),
+		Format:             after.VideoFormat,
+		VideoMode:          after.VideoMode,
+		Rid:                service.Session().GetRid(ctx),
+		Creator:            service.Session().GetSecretKey(ctx),
+	}
+
+	if after.Spend.VideoGeneration != nil {
+		taskVideo.Seconds = after.Spend.VideoGeneration.Seconds
+		if after.Spend.VideoGeneration.Pricing != nil {
+			taskVideo.Width = after.Spend.VideoGeneration.Pricing.Width
+			taskVideo.Height = after.Spend.VideoGeneration.Pricing.Height
+		}
+	}
+
+	if mak.Key != nil {
+		taskVideo.Key = mak.Key.Key
+	}
+
+	if mak.ModelAgent != nil {
+		taskVideo.ModelAgentId = mak.ModelAgent.Id
+		taskVideo.ModelAgent = &do.ModelAgent{
+			ProviderId: mak.ModelAgent.ProviderId,
+			Name:       mak.ModelAgent.Name,
+			BaseUrl:    mak.ModelAgent.BaseUrl,
+			Path:       mak.ModelAgent.Path,
+			Weight:     mak.ModelAgent.Weight,
+			Remark:     mak.ModelAgent.Remark,
+		}
+	}
+
+	return taskVideo
 }
 
 func fileHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
