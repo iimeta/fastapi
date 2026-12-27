@@ -22,6 +22,7 @@ import (
 	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
+	"github.com/iimeta/fastapi/v2/utility/sse"
 	"github.com/iimeta/fastapi/v2/utility/util"
 )
 
@@ -424,9 +425,21 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 	defer close(response)
 
 	var (
-		streamResponseId    string
-		streamResponseModel string
+		responseEvent []byte // 最近一个携带响应对象的事件
+		lastEvent     []byte // 已输出的最后一个事件
 	)
+
+	// 中途失败时写出协议规定的错误, 重试的由重试的那次请求写出
+	defer func() {
+		if err != nil && retryInfo == nil {
+			common.WriteStreamError(ctx, err, func(e sse.Error) (data, event string) {
+				if isChatCompletions {
+					return sse.ChatError(e)
+				}
+				return sse.ResponsesError(e, responseEvent, lastEvent)
+			})
+		}
+	}()
 
 	for {
 
@@ -441,6 +454,10 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 		// 响应头透传
 		if res.ResponseHeaders != nil {
 			common.WritePassthroughHeaders(ctx, mak.Passthrough, res.ResponseHeaders)
+		}
+
+		if response.Object == "response" {
+			responseEvent = res.ResponseBytes
 		}
 
 		if response.Error != nil {
@@ -482,6 +499,11 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 			service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
 
 			isRetry, isDisabled := common.IsNeedRetry(err)
+
+			// 已向客户端输出过内容, 不再重试, 避免重复输出
+			if common.IsResponseStarted(request) {
+				isRetry = false
+			}
 
 			if isDisabled {
 				// 闭包异步执行, 先取出错误信息: 外层 err 之后可能被重试结果覆盖
@@ -533,11 +555,6 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 							}
 						}
 
-						if werr := writeResponsesStreamError(ctx, isChatCompletions, res, err, streamResponseId, streamResponseModel); werr != nil {
-							logger.Error(ctx, werr)
-							return werr
-						}
-
 						return err
 					}
 				}
@@ -552,27 +569,15 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 				return s.ResponsesStream(g.RequestFromCtx(ctx).GetCtx(), request, isChatCompletions, fallbackModelAgent, fallbackModel, append(retry, 1)...)
 			}
 
-			if werr := writeResponsesStreamError(ctx, isChatCompletions, res, err, streamResponseId, streamResponseModel); werr != nil {
-				logger.Error(ctx, werr)
-				return werr
-			}
-
 			return err
 		}
 
-		if response.Id != "" {
-			streamResponseId = response.Id
-		}
 		if msgId == "" {
 			if isChatCompletions {
 				msgId = common.ResolveMsgId(response.Id, res.ResponseBytes)
 			} else {
 				msgId = common.ExtractMsgId(res.ResponseBytes)
 			}
-		}
-
-		if response.Model != "" {
-			streamResponseModel = response.Model
 		}
 
 		if len(response.Choices) > 0 && response.Choices[0].Delta != nil {
@@ -635,6 +640,8 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 			logger.Error(ctx, err)
 			return err
 		}
+
+		lastEvent = res.ResponseBytes
 	}
 }
 
@@ -817,64 +824,4 @@ func responsesEndpoint(isChatCompletions bool) string {
 		return consts.ENDPOINT_CHAT_COMPLETIONS
 	}
 	return consts.ENDPOINT_RESPONSES
-}
-
-// 流式中途失败按 SSE 写出, 避免被中间件追加成普通 JSON 错误体
-func writeResponsesStreamError(ctx context.Context, isChatCompletions bool, streamRes *smodel.OpenAIResponsesStreamRes, streamErr error, fallbackId, fallbackModel string) error {
-
-	if streamRes == nil {
-		return nil
-	}
-
-	apiErr := errors.Error(ctx, streamErr)
-
-	if isChatCompletions {
-		return util.SSEServer(ctx, gjson.MustEncodeString(apiErr))
-	}
-
-	event := streamRes.SSEEvent
-	if event == "" {
-		event = "response.failed"
-	}
-
-	if len(streamRes.ResponseBytes) > 0 {
-
-		payload := make(map[string]any)
-		if err := json.Unmarshal(streamRes.ResponseBytes, &payload); err == nil {
-			if t := gconv.String(payload["type"]); t != "" {
-				event = t
-			}
-		}
-
-		return util.SSEServer(ctx, string(streamRes.ResponseBytes), event)
-	}
-
-	responseId := streamRes.Response.Id
-	if responseId == "" {
-		responseId = fallbackId
-	}
-
-	responseModel := streamRes.Response.Model
-	if responseModel == "" {
-		responseModel = fallbackModel
-	}
-
-	payload := map[string]any{
-		"type":            event,
-		"sequence_number": streamRes.SequenceNumber,
-		"response": map[string]any{
-			"id":     responseId,
-			"object": "response",
-			"model":  responseModel,
-			"status": "failed",
-			"error": map[string]any{
-				"code":    apiErr.ErrCode(),
-				"message": apiErr.ErrMessage(),
-				"type":    apiErr.ErrType(),
-				"param":   apiErr.ErrParam(),
-			},
-		},
-	}
-
-	return util.SSEServer(ctx, gjson.MustEncodeString(payload), event)
 }
