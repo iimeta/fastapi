@@ -460,6 +460,8 @@ func videoBilling(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) mc
 		Size:               after.Size,
 		Resolution:         after.Resolution,
 		VideoMode:          after.VideoMode,
+		DynamicRange:       after.DynamicRange,
+		VideoAudio:         after.VideoAudio,
 		IsAborted:          IsBillableAborted(after.Error, after.Usage),
 		IsVolcEngine:       after.IsVolcEngine,
 		VolcVideoCreateReq: after.VolcVideoCreateReq,
@@ -492,6 +494,12 @@ func newTaskVideo(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) do
 		if after.Spend.VideoGeneration.Pricing != nil {
 			taskVideo.Width = after.Spend.VideoGeneration.Pricing.Width
 			taskVideo.Height = after.Spend.VideoGeneration.Pricing.Height
+		}
+		if len(mak.ReqModel.Pricing.VideoGeneration) > 1 {
+			taskVideo.Pricing = &mcommon.VideoPricingSnapshot{
+				Pricings: mak.ReqModel.Pricing.VideoGeneration,
+				Query:    after.Spend.VideoGeneration.Query,
+			}
 		}
 	}
 

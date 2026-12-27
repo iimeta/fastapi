@@ -1207,27 +1207,16 @@ func videoGeneration(ctx context.Context, mak *MAK, billingData *common.BillingD
 		reqRes = normalizeVideoResolution(billingData.VolcVideoCreateReq.Resolution)
 	}
 
-	for _, videoGeneration := range mak.ReqModel.Pricing.VideoGeneration {
-
-		if videoGeneration.IsDefault {
-			spend.VideoGeneration.Pricing = videoGeneration
-		}
-
-		if isVideoResolutionPricing(videoGeneration) {
-			if reqRes != "" && normalizeVideoResolution(videoGeneration.Resolution) == reqRes {
-				spend.VideoGeneration.Pricing = videoGeneration
-				break
-			}
-			continue
-		}
-
-		if videoGeneration.Width == width && videoGeneration.Height == height {
-			if mode == "" || videoGeneration.Mode == "" || videoGeneration.Mode == "all" || videoGeneration.Mode == mode {
-				spend.VideoGeneration.Pricing = videoGeneration
-				break
-			}
-		}
+	spend.VideoGeneration.Query = common.VideoPricingQuery{
+		Width:        width,
+		Height:       height,
+		Resolution:   reqRes,
+		Mode:         mode,
+		DynamicRange: billingData.DynamicRange,
+		Audio:        billingData.VideoAudio,
 	}
+
+	spend.VideoGeneration.Pricing, _ = MatchVideoPricing(mak.ReqModel.Pricing.VideoGeneration, spend.VideoGeneration.Query)
 
 	// 没有匹配的档位也没有默认档位时不能中断流程, 记录错误便于补配置
 	if spend.VideoGeneration.Pricing == nil {

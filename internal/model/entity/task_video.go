@@ -1,6 +1,9 @@
 package entity
 
-import smodel "github.com/iimeta/fastapi-sdk/v2/model"
+import (
+	smodel "github.com/iimeta/fastapi-sdk/v2/model"
+	"github.com/iimeta/fastapi/v2/internal/model/common"
+)
 
 type TaskVideo struct {
 	Id                 string             `bson:"_id,omitempty"`                   // ID
@@ -39,4 +42,6 @@ type TaskVideo struct {
 	Updater            string             `bson:"updater,omitempty"`               // 更新人
 	CreatedAt          int64              `bson:"created_at,omitempty"`            // 创建时间
 	UpdatedAt          int64              `bson:"updated_at,omitempty"`            // 更新时间
+
+	Pricing *common.VideoPricingSnapshot `bson:"pricing,omitempty"` // 创建任务时的价格档位, 完成后按实际用量重新匹配
 }
