@@ -44,4 +44,7 @@ type TaskVideo struct {
 	UpdatedAt          int64              `bson:"updated_at,omitempty"`            // 更新时间
 
 	Pricing *common.VideoPricingSnapshot `bson:"pricing,omitempty"` // 创建任务时的价格档位, 完成后按实际用量重新匹配
+
+	LastFrameUrl  string `bson:"last_frame_url,omitempty"`  // 尾帧图地址
+	LastFramePath string `bson:"last_frame_path,omitempty"` // 尾帧图文件路径
 }

@@ -15,6 +15,7 @@ import (
 	"github.com/gogf/gf/v2/os/grpool"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
+	"github.com/gogf/gf/v2/util/gconv"
 	sdk "github.com/iimeta/fastapi-sdk/v2"
 	serrors "github.com/iimeta/fastapi-sdk/v2/errors"
 	"github.com/iimeta/fastapi-sdk/v2/options"
@@ -470,6 +471,17 @@ func FindVideoTask(ctx context.Context, videoId string) (*entity.TaskVideo, erro
 
 func NewVideoTaskNotFound(videoId string) error {
 	return errors.NewError(http.StatusNotFound, consts.VIDEO_TASK_NOT_FOUND, "Video with id '"+videoId+"' not found.", "invalid_request_error", nil)
+}
+
+func IsVideoTaskNotFound(err error) bool {
+	var e errors.IFastApiError
+	return errors.As(err, &e) && gconv.String(e.ErrCode()) == consts.VIDEO_TASK_NOT_FOUND
+}
+
+// IsVideoTaskConflict 任务当前状态不允许取消(网关侧判定)
+func IsVideoTaskConflict(err error) bool {
+	var e errors.IFastApiError
+	return errors.As(err, &e) && e.Status() == http.StatusConflict
 }
 
 // InitTaskMAK 查询、取消已有任务时初始化日志所需的信息.
