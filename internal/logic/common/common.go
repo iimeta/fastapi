@@ -14,6 +14,7 @@ import (
 	"github.com/gogf/gf/v2/text/gregex"
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
+	"github.com/iimeta/fastapi-sdk/v2/elevenlabs"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/errors"
@@ -175,6 +176,12 @@ func IsNeedRetry(err error) (isRetry bool, isDisabled bool) {
 
 	if IsAborted(err) {
 		return false, false
+	}
+
+	// ElevenLabs 按状态码判断, 不按错误文本匹配
+	elevenLabsError := &elevenlabs.Error{}
+	if errors.As(err, &elevenLabsError) {
+		return config.Cfg.AutoRetryError.Open && elevenLabsError.IsRetryable(), config.Cfg.AutoDisabledError.Open && elevenLabsError.IsInvalidKey()
 	}
 
 	defer func() {

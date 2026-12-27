@@ -27,6 +27,7 @@ type SysConfig struct {
 	TrustedProxy              *common.TrustedProxy              `bson:"trusted_proxy,omitempty"`                 // 可信代理
 	ServiceUnavailable        *common.ServiceUnavailable        `bson:"service_unavailable,omitempty"`           // 暂停服务
 	GeneralApi                *common.GeneralApi                `bson:"general_api,omitempty"`                   // 通用API
+	ElevenLabs                *common.ElevenLabs                `bson:"elevenlabs,omitempty"`                    // ElevenLabs官方接口
 	Debug                     *common.Debug                     `bson:"debug,omitempty"`                         // 调试
 	Logger                    *common.Logger                    `bson:"logger,omitempty"`                        // 日志组件
 	Creator                   string                            `bson:"creator,omitempty"`                       // 创建人

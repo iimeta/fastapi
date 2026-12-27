@@ -36,6 +36,8 @@ type (
 		Disabled(ctx context.Context, modelAgent *model.ModelAgent, disabledReason string)
 		// 挑选模型代理密钥
 		PickKey(ctx context.Context, modelAgent *model.ModelAgent) (int, *model.Key, error)
+		// 获取模型代理下指定的可用密钥, 不考虑负载和本次请求的失败记录
+		GetAvailableKey(ctx context.Context, modelAgent *model.ModelAgent, keyId string) (*model.Key, error)
 		// 移除模型代理密钥
 		RemoveKey(ctx context.Context, modelAgent *model.ModelAgent, key *model.Key)
 		// 记录错误模型代理密钥

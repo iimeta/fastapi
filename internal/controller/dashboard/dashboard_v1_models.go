@@ -58,6 +58,10 @@ func (c *ControllerV1) Models(ctx context.Context, req *v1.ModelsReq) (res *v1.M
 	now := gtime.TimestampMilli()
 	ids := gset.NewStrSet()
 
+	// 官方原生请求返回 ElevenLabs 格式, 其余客户端保持 OpenAI 格式
+	isElevenLabs := common.IsElevenLabsNative(g.RequestFromCtx(ctx))
+	elevenLabsModels := make([]*model.Model, 0)
+
 	for _, group := range groups {
 
 		// 分组检查项与鉴权一致: 用户有此分组、未禁用、未过期、计费方式与密钥匹配; 额度会变化, 不在此过滤
@@ -104,6 +108,11 @@ func (c *ControllerV1) Models(ctx context.Context, req *v1.ModelsReq) (res *v1.M
 				continue
 			}
 
+			if isElevenLabs {
+				elevenLabsModels = append(elevenLabsModels, m)
+				continue
+			}
+
 			provider, err := service.Provider().GetCache(ctx, m.ProviderId)
 			if err != nil {
 				return nil, err
@@ -140,6 +149,11 @@ func (c *ControllerV1) Models(ctx context.Context, req *v1.ModelsReq) (res *v1.M
 
 			modelsRes.Data = append(modelsRes.Data, modelsData)
 		}
+	}
+
+	if isElevenLabs {
+		g.RequestFromCtx(ctx).Response.WriteJson(service.ElevenLabs().Models(ctx, elevenLabsModels))
+		return
 	}
 
 	g.RequestFromCtx(ctx).Response.WriteJson(modelsRes)

@@ -300,6 +300,19 @@ func (s *sSession) GetEndpoint(ctx context.Context) string {
 	return endpoint.(string)
 }
 
+// 保存本次请求可用的模型代理范围
+func (s *sSession) SaveModelAgentFilter(ctx context.Context, filter func(modelAgent *model.ModelAgent) bool) {
+	if r := g.RequestFromCtx(ctx); r != nil {
+		r.SetCtxVar(consts.SESSION_MODEL_AGENT_FILTER, filter)
+	}
+}
+
+// 获取本次请求可用的模型代理范围
+func (s *sSession) GetModelAgentFilter(ctx context.Context) func(modelAgent *model.ModelAgent) bool {
+	filter, _ := ctx.Value(consts.SESSION_MODEL_AGENT_FILTER).(func(modelAgent *model.ModelAgent) bool)
+	return filter
+}
+
 // 保存会话保持首选密钥ID
 func (s *sSession) SaveSessionKeepPreferredKey(ctx context.Context, keyId string) {
 	if r := g.RequestFromCtx(ctx); r != nil {

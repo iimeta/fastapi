@@ -15,6 +15,7 @@ import (
 	"github.com/iimeta/fastapi-sdk/v2/openai"
 	"github.com/iimeta/fastapi-sdk/v2/options"
 	"github.com/iimeta/fastapi/v2/internal/config"
+	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/model"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
@@ -307,12 +308,18 @@ func getPassthroughHeaders(ctx context.Context, pt *EffectivePassthrough) map[st
 
 	headers := make(map[string]string)
 	request := g.RequestFromCtx(ctx)
+	secretKey, _ := ctx.Value(consts.SECRET_KEY).(string)
 
 	for k, v := range request.Header {
 
 		key := strings.ToLower(k)
 
 		if slices.Contains(ReqReservedHeaders, key) {
+			continue
+		}
+
+		// 任何请求头只要带有用户的网关密钥都不透传
+		if secretKey != "" && gstr.Contains(v[0], secretKey) {
 			continue
 		}
 

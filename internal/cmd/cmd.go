@@ -23,6 +23,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/controller/batch"
 	"github.com/iimeta/fastapi/v2/internal/controller/chat"
 	"github.com/iimeta/fastapi/v2/internal/controller/dashboard"
+	"github.com/iimeta/fastapi/v2/internal/controller/elevenlabs"
 	"github.com/iimeta/fastapi/v2/internal/controller/embedding"
 	"github.com/iimeta/fastapi/v2/internal/controller/file"
 	"github.com/iimeta/fastapi/v2/internal/controller/general"
@@ -36,6 +37,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/controller/volcengine"
 	"github.com/iimeta/fastapi/v2/internal/controller/xai"
 	"github.com/iimeta/fastapi/v2/internal/errors"
+	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/model"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
@@ -96,6 +98,7 @@ var (
 						google.NewV1(),
 						embedding.NewV1(),
 						moderation.NewV1(),
+						elevenlabs.NewV1(),
 						general.NewV1(),
 					)
 				})
@@ -184,6 +187,7 @@ var (
 				v2.Middleware(middleware)
 				v2.Bind(
 					minimax.NewV1(),
+					elevenlabs.NewV2(),
 				)
 			})
 
@@ -256,14 +260,27 @@ func beforeServeHook(r *ghttp.Request) {
 		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
 		r.ExitAll()
 	}
+
+	elevenLabsHook(r)
+}
+
+// 返回错误, 官方原生请求按官方格式
+func writeError(r *ghttp.Request, e error) {
+
+	if common.IsElevenLabsNative(r) {
+		common.WriteElevenLabsError(r, e)
+		return
+	}
+
+	err := errors.Error(r.GetCtx(), e)
+	r.Response.Header().Set("Content-Type", "application/json")
+	r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
 }
 
 func middleware(r *ghttp.Request) {
 
 	if config.Cfg.ServiceUnavailable.Open && !util.IpListContainsAll(util.GetClientIps(r), config.Cfg.ServiceUnavailable.IpWhitelist) {
-		err := errors.Error(r.GetCtx(), errors.ERR_SERVICE_UNAVAILABLE)
-		r.Response.Header().Set("Content-Type", "application/json")
-		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
+		writeError(r, errors.ERR_SERVICE_UNAVAILABLE)
 		r.Exit()
 		return
 	}
@@ -271,6 +288,20 @@ func middleware(r *ghttp.Request) {
 	logger.Debugf(r.GetCtx(), "r.Header: %v", r.Header)
 
 	secretKey := strings.TrimPrefix(r.GetHeader("Authorization"), "Bearer ")
+
+	// ElevenLabs 官方 SDK 的鉴权头
+	if secretKey == "" && config.Cfg.ElevenLabs.IsOpen() {
+		secretKey = r.Header.Get(elevenLabsKeyHeader)
+	}
+
+	// 官方原生请求先读取请求体, 超出大小限制时按官方格式返回
+	if common.IsElevenLabsNative(r) {
+		if err := readElevenLabsBody(r); err != nil {
+			writeError(r, err)
+			r.Exit()
+			return
+		}
+	}
 
 	if secretKey == "" {
 		if key := r.Get("key"); key != nil {
@@ -314,9 +345,7 @@ func middleware(r *ghttp.Request) {
 	}
 
 	if secretKey == "" {
-		err := errors.Error(r.GetCtx(), errors.ERR_NOT_API_KEY)
-		r.Response.Header().Set("Content-Type", "application/json")
-		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
+		writeError(r, errors.ERR_NOT_API_KEY)
 		r.Exit()
 		return
 	}
@@ -327,9 +356,7 @@ func middleware(r *ghttp.Request) {
 	calcReceiveTime(r)
 
 	if err := service.Auth().Authenticator(r.GetCtx(), secretKey); err != nil {
-		err := errors.Error(r.GetCtx(), err)
-		r.Response.Header().Set("Content-Type", "application/json")
-		r.Response.WriteStatus(err.Status(), gjson.MustEncodeString(err))
+		writeError(r, err)
 		r.Exit()
 		return
 	}
@@ -414,6 +441,14 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 	}
 
 	if err != nil {
+
+		// 音频已开始输出后不能再追加内容
+		if common.IsElevenLabsNative(r) || r.Response.IsHijacked() || r.GetCtxVar(consts.RESPONSE_STARTED_KEY).Bool() {
+			if common.IsElevenLabsNative(r) {
+				common.WriteElevenLabsError(r, err)
+			}
+			return
+		}
 
 		// SSE 响应头已刷出后不能再改成 JSON, 否则会在流末尾追加一行非 event/data 的错误体
 		if gstr.Contains(r.Response.Header().Get("Content-Type"), "text/event-stream") {

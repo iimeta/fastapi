@@ -188,6 +188,7 @@ var groupSwitchErrors = []error{
 	errors.ERR_MODEL_AGENT_HAS_BEEN_DISABLED,
 	errors.ERR_NO_AVAILABLE_MODEL_AGENT_KEY,
 	errors.ERR_ALL_MODEL_AGENT_KEY,
+	errors.ERR_PINNED_ACCOUNT_UNAVAILABLE,
 }
 
 // 是否需要切换到下一个分组

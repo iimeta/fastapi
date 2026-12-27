@@ -26,6 +26,7 @@ const (
 	SESSION_KEEP_PREFERRED_KEY         = "session_keep_preferred_key"
 	SESSION_KEEP_HIT                   = "session_keep_hit"
 	SESSION_ENDPOINT                   = "session_endpoint"
+	SESSION_MODEL_AGENT_FILTER         = "session_model_agent_filter"
 )
 
 // 会话保持Redis Key — fastapi-admin内对应常量: internal/consts/consts.go SESSION_KEEP_*

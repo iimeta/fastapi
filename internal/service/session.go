@@ -70,6 +70,10 @@ type (
 		SaveEndpoint(ctx context.Context, endpoint string)
 		// 获取当前请求端点
 		GetEndpoint(ctx context.Context) string
+		// 保存本次请求可用的模型代理范围
+		SaveModelAgentFilter(ctx context.Context, filter func(modelAgent *model.ModelAgent) bool)
+		// 获取本次请求可用的模型代理范围
+		GetModelAgentFilter(ctx context.Context) func(modelAgent *model.ModelAgent) bool
 		// 保存会话保持首选密钥ID
 		SaveSessionKeepPreferredKey(ctx context.Context, keyId string)
 		// 获取会话保持首选密钥ID

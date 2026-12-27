@@ -16,6 +16,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/errors"
 	"github.com/iimeta/fastapi/v2/internal/model"
+	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
 	"github.com/iimeta/fastapi/v2/utility/logger"
 )
@@ -40,9 +41,12 @@ type MAK struct {
 	App                *model.App
 	AppKey             *model.AppKey
 	Group              *model.Group
-	GroupAttempt       *GroupAttempt         // 分组重试: 当前分组尝试
-	Passthrough        *EffectivePassthrough // 有效透传配置
-	DisableReasoning   bool                  // 是否关闭推理(Model 与 ModelAgent 同时开启才生效)
+	GroupAttempt       *GroupAttempt                           // 分组重试: 当前分组尝试
+	Passthrough        *EffectivePassthrough                   // 有效透传配置
+	DisableReasoning   bool                                    // 是否关闭推理(Model 与 ModelAgent 同时开启才生效)
+	ModelAgentFilter   func(modelAgent *model.ModelAgent) bool // 本次请求可用的模型代理范围, 为空表示不限
+	IsPinned           bool                                    // 是否锁定上游账号, 锁定后不换渠道重试
+	binding            *mcommon.ElevenLabsBinding              // 请求引用的 ElevenLabs 上游资源所限定的账号范围
 }
 
 func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
@@ -203,6 +207,10 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 
 	mak.Provider = mak.RealModel.ProviderId
 
+	if mak.ModelAgentFilter != nil {
+		service.Session().SaveModelAgentFilter(ctx, mak.ModelAgentFilter)
+	}
+
 	if mak.Group != nil && mak.Group.IsEnableModelAgent {
 
 		if service.Session().GetModelAgentBillingMethod(ctx) == 0 {
@@ -222,13 +230,18 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 
 			if err != nil {
 				logger.Error(ctx, err)
-				return err
+				return mak.pinnedError(err)
 			}
 		}
 
 	} else {
 
 		if mak.FallbackModelAgent != nil {
+
+			if mak.ModelAgentFilter != nil && !mak.ModelAgentFilter(mak.FallbackModelAgent) {
+				return errors.ERR_UNSUPPORTED_ENDPOINT
+			}
+
 			mak.ModelAgent = mak.FallbackModelAgent
 			mak.AgentTotal = 1
 		} else {
@@ -251,7 +264,7 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 				if err != nil {
 					logger.Error(ctx, err)
 
-					if mak.RealModel.IsEnableFallback {
+					if mak.RealModel.IsEnableFallback && !mak.IsPinned {
 
 						if mak.RealModel.FallbackConfig.ModelAgent != "" && mak.FallbackModelAgent == nil {
 							if mak.FallbackModelAgent, _ = service.ModelAgent().GetFallback(ctx, mak.RealModel); mak.FallbackModelAgent != nil {
@@ -266,7 +279,7 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 						}
 					}
 
-					return err
+					return mak.pinnedError(err)
 				}
 			}
 		}
@@ -280,14 +293,29 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 	mak.BaseUrl = mak.ModelAgent.BaseUrl
 	mak.Path = mak.ModelAgent.Path
 
+	pinnedKeyId := ""
+	if mak.binding != nil && IsElevenLabsProvider(ctx, mak.Provider) {
+		pinnedKeyId, mak.IsPinned = mak.binding.KeyId, mak.binding.IsPinned
+	}
+
 	// PickModelAgent 通过 r.SetCtxVar 设置了会话保持首选密钥等变量,
 	// 但 ctx 是调用前的快照, 需要刷新才能读到最新值
 	if r := g.RequestFromCtx(ctx); r != nil {
 		ctx = r.GetCtx()
 	}
 
-	if mak.KeyTotal, mak.Key, err = service.ModelAgent().PickKey(ctx, mak.ModelAgent); err != nil {
+	if pinnedKeyId != "" {
+		if mak.Key, err = service.ModelAgent().GetAvailableKey(ctx, mak.ModelAgent, pinnedKeyId); err != nil {
+			logger.Error(ctx, err)
+			return errors.ERR_PINNED_ACCOUNT_UNAVAILABLE
+		}
+		mak.KeyTotal = 1
+	} else if mak.KeyTotal, mak.Key, err = service.ModelAgent().PickKey(ctx, mak.ModelAgent); err != nil {
 		logger.Error(ctx, err)
+
+		if mak.IsPinned {
+			return errors.ERR_PINNED_ACCOUNT_UNAVAILABLE
+		}
 
 		if errors.Is(err, errors.ERR_ALL_MODEL_AGENT_KEY) && service.Session().GetSessionKeepHit(ctx) {
 
@@ -367,6 +395,14 @@ func (mak *MAK) InitMAK(ctx context.Context, retry ...int) (err error) {
 	mak.DisableReasoning = mak.ReqModel != nil && mak.ModelAgent != nil && mak.ReqModel.IsDisableReasoning && mak.ModelAgent.IsDisableReasoning
 
 	return nil
+}
+
+// 锁定上游账号时, 没有可用的模型代理统一返回账号不可用
+func (mak *MAK) pinnedError(err error) error {
+	if mak.IsPinned {
+		return errors.ERR_PINNED_ACCOUNT_UNAVAILABLE
+	}
+	return err
 }
 
 func getRealKey(ctx context.Context, mak *MAK) error {
