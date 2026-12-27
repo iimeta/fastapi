@@ -13,6 +13,7 @@ import (
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	v1 "github.com/iimeta/fastapi/v2/api/audio/v1"
 	"github.com/iimeta/fastapi/v2/internal/consts"
+	"github.com/iimeta/fastapi/v2/internal/errors"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/model"
 	mcommon "github.com/iimeta/fastapi/v2/internal/model/common"
@@ -53,9 +54,13 @@ func (s *sAudio) Speech(ctx context.Context, data []byte, fallbackModelAgent *mo
 			FallbackModelAgent: fallbackModelAgent,
 			FallbackModel:      fallbackModel,
 		}
-		retryInfo *mcommon.Retry
-		attempt   *common.AttemptLog
+		retryInfo   *mcommon.Retry
+		attempt     *common.AttemptLog
+		audioUsage  *mcommon.AudioUsage
+		isResponded bool
 	)
+
+	voice := bindElevenLabsVoice(ctx, mak, params.Voice)
 
 	defer func() {
 
@@ -64,6 +69,7 @@ func (s *sAudio) Speech(ctx context.Context, data []byte, fallbackModelAgent *mo
 
 				after := &mcommon.AfterHandler{
 					AudioInput: params.Input,
+					AudioUsage: audioUsage,
 					Action:     consts.ACTION_SPEECH,
 					Error:      err,
 					RetryInfo:  retryInfo,
@@ -114,12 +120,21 @@ func (s *sAudio) Speech(ctx context.Context, data []byte, fallbackModelAgent *mo
 		}
 	}
 
-	response, err = common.NewAdapter(ctx, mak, false).AudioSpeech(ctx, requestData)
+	if common.IsElevenLabsProvider(ctx, mak.Provider) {
+		// 边收边发, 上游成功响应后不再重试
+		if response, audioUsage, isResponded, err = elevenLabsSpeech(ctx, mak, requestData, params.Input, voice); isResponded {
+			return response, err
+		}
+	} else {
+		response, err = common.NewAdapter(ctx, mak, false).AudioSpeech(ctx, requestData)
+	}
+
 	if err != nil {
+		err = common.PinError(mak, err)
 		logger.Error(ctx, err)
 
 		// 记录错误次数和禁用
-		service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
+		common.RecordError(ctx, mak, err)
 
 		isRetry, isDisabled := common.IsNeedRetry(err)
 
@@ -135,7 +150,7 @@ func (s *sAudio) Speech(ctx context.Context, data []byte, fallbackModelAgent *mo
 			}
 		}
 
-		if isRetry {
+		if isRetry && !mak.IsPinned {
 
 			if common.IsMaxRetry(mak.AgentTotal, len(retry)) {
 
@@ -208,8 +223,9 @@ func (s *sAudio) Transcriptions(ctx context.Context, params *v1.TranscriptionsRe
 			FallbackModelAgent: fallbackModelAgent,
 			FallbackModel:      fallbackModel,
 		}
-		retryInfo *mcommon.Retry
-		attempt   *common.AttemptLog
+		retryInfo  *mcommon.Retry
+		attempt    *common.AttemptLog
+		audioUsage *mcommon.AudioUsage
 	)
 
 	defer func() {
@@ -218,11 +234,12 @@ func (s *sAudio) Transcriptions(ctx context.Context, params *v1.TranscriptionsRe
 			if err := grpool.Add(gctx.NeverDone(ctx), func(ctx context.Context) {
 
 				afterHandler := &mcommon.AfterHandler{
-					AudioText: response.Text,
-					Action:    consts.ACTION_TRANSCRIPTIONS,
-					Error:     err,
-					RetryInfo: retryInfo,
-					TotalTime: response.TotalTime,
+					AudioText:  response.Text,
+					AudioUsage: audioUsage,
+					Action:     consts.ACTION_TRANSCRIPTIONS,
+					Error:      err,
+					RetryInfo:  retryInfo,
+					TotalTime:  response.TotalTime,
 				}
 
 				// 计费时长优先采用上游返回的时长, 上游未返回时才采用本地从文件解析的时长
@@ -270,12 +287,21 @@ func (s *sAudio) Transcriptions(ctx context.Context, params *v1.TranscriptionsRe
 		}
 	}
 
-	response, err = common.NewAdapter(ctx, mak, false).AudioTranscriptions(ctx, request.AudioRequest)
+	if common.IsElevenLabsProvider(ctx, mak.Provider) {
+		response, audioUsage, err = elevenLabsTranscriptions(ctx, mak, request.AudioRequest)
+	} else if params.Duration == 0 && params.ResponseFormat != "verbose_json" {
+		err = errors.ERR_UNSUPPORTED_FILE_FORMAT
+		logger.Error(ctx, err)
+		return response, err
+	} else {
+		response, err = common.NewAdapter(ctx, mak, false).AudioTranscriptions(ctx, request.AudioRequest)
+	}
+
 	if err != nil {
 		logger.Error(ctx, err)
 
 		// 记录错误次数和禁用
-		service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
+		common.RecordError(ctx, mak, err)
 
 		isRetry, isDisabled := common.IsNeedRetry(err)
 

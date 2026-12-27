@@ -9,6 +9,7 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/api/audio/v1"
+	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/errors"
 	"github.com/iimeta/fastapi/v2/internal/logic/common"
 	"github.com/iimeta/fastapi/v2/internal/service"
@@ -36,7 +37,16 @@ func (c *ControllerV1) Transcriptions(ctx context.Context, req *v1.Transcription
 	// 本地解析的时长作为上游未返回时长时的计费依据
 	duration, err := util.GetAudioDuration(file, fileHeader.Filename, fileHeader.Size)
 
-	if req.ResponseFormat != "verbose_json" {
+	if config.Cfg.ElevenLabs.IsOpen() {
+
+		// ElevenLabs 由上游返回时长, 本地解析不出时长不影响请求, 其它提供商在选定渠道后再校验
+		if req.Duration = 0; err == nil {
+			if req.Duration = duration.Seconds(); req.Duration > 0 && req.Duration < 1 && req.ResponseFormat != "verbose_json" {
+				req.Duration = 1
+			}
+		}
+
+	} else if req.ResponseFormat != "verbose_json" {
 
 		if err != nil {
 			logger.Error(ctx, err)

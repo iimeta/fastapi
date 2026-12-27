@@ -31,6 +31,11 @@ func (c *ControllerV1) Speech(ctx context.Context, req *v1.SpeechReq) (res *v1.S
 		return nil, err
 	}
 
+	// 音频已在处理过程中边收边发
+	if common.IsResponseStarted(g.RequestFromCtx(ctx)) {
+		return
+	}
+
 	passthrough, _ := g.RequestFromCtx(ctx).GetCtxVar("passthrough").Val().(*common.EffectivePassthrough)
 	isResDataPassthrough := passthrough != nil && slices.Contains(passthrough.ResParams, "res_data")
 
