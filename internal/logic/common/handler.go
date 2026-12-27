@@ -388,12 +388,12 @@ func audioHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 
 func videoHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 
-	if after.RetryInfo == nil && (after.Error == nil || IsBillableAborted(after.Error, after.Usage)) {
+	if after.RetryInfo == nil && (after.Error == nil || after.IsBillError || IsBillableAborted(after.Error, after.Usage)) {
 
 		// 计算花费
 		after.Spend = videoBilling(ctx, mak, after)
 
-		if after.IsAsync || after.Action == consts.ACTION_LIST || after.Action == consts.ACTION_RETRIEVE || after.Action == consts.ACTION_CONTENT || after.Action == consts.ACTION_DELETE || after.Action == consts.ACTION_CANCEL {
+		if (after.IsAsync && !after.IsBillError) || after.Action == consts.ACTION_LIST || after.Action == consts.ACTION_RETRIEVE || after.Action == consts.ACTION_CONTENT || after.Action == consts.ACTION_DELETE || after.Action == consts.ACTION_CANCEL {
 			after.Spend.TotalSpendTokens = 0
 		} else {
 			if err := grpool.Add(gctx.NeverDone(ctx), func(ctx context.Context) {
@@ -407,7 +407,7 @@ func videoHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 			}
 		}
 
-		if (after.Action == consts.ACTION_CREATE || after.Action == consts.ACTION_REMIX) && !after.IsTaskSaved {
+		if (after.Action == consts.ACTION_CREATE || after.Action == consts.ACTION_REMIX) && !after.IsTaskSaved && !after.IsBillError {
 			if _, err := dao.TaskVideo.Insert(ctx, newTaskVideo(ctx, mak, after)); err != nil {
 				logger.Error(ctx, err)
 			}
@@ -455,7 +455,8 @@ func videoHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 }
 
 func videoBilling(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) mcommon.Spend {
-	return Billing(ctx, mak, &mcommon.BillingData{
+
+	billingData := &mcommon.BillingData{
 		Seconds:            after.Seconds,
 		Size:               after.Size,
 		Resolution:         after.Resolution,
@@ -465,7 +466,13 @@ func videoBilling(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) mc
 		IsAborted:          IsBillableAborted(after.Error, after.Usage),
 		IsVolcEngine:       after.IsVolcEngine,
 		VolcVideoCreateReq: after.VolcVideoCreateReq,
-	})
+	}
+
+	if after.IsBillError {
+		billingData.Usage = after.Usage
+	}
+
+	return Billing(ctx, mak, billingData)
 }
 
 func newTaskVideo(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) do.TaskVideo {

@@ -49,7 +49,7 @@ type VideoSubmit struct {
 	Response func(videoId string, upstream []byte) []byte // 组装返回给客户端的响应
 }
 
-// SubmitUnknownError 提交结果不明: 上游可能已经受理, 不能重新提交, 也不能换渠道或换分组
+// SubmitUnknownError 提交结果不明(上游可能已经受理)或已经产生费用: 不能重新提交, 也不能换渠道或换分组
 type SubmitUnknownError struct {
 	Err error
 }
@@ -173,6 +173,14 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 
 		if !serrors.IsSubmitRejected(err) {
 			logger.Errorf(ctx, "SubmitVideoTask model: %s, submit result unknown, will not resubmit, error: %v", submit.Model, err)
+			err = &SubmitUnknownError{Err: err}
+			return nil, err
+		}
+
+		// 上游拒绝了任务但已经产生费用(如 xAI 审核失败): 照常计费, 重新提交会再次产生费用
+		if job, ok := sdk.VideoJobFromError(err); ok && job.Usage != nil && job.Usage.CostInUsdTicks > 0 {
+			logger.Errorf(ctx, "SubmitVideoTask model: %s, rejected with cost, will not resubmit, error: %v", submit.Model, err)
+			after.Usage, after.IsBillError = job.Usage, true
 			err = &SubmitUnknownError{Err: err}
 			return nil, err
 		}
