@@ -33,6 +33,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/controller/minimax"
 	"github.com/iimeta/fastapi/v2/internal/controller/moderation"
 	"github.com/iimeta/fastapi/v2/internal/controller/openai"
+	"github.com/iimeta/fastapi/v2/internal/controller/sand"
 	"github.com/iimeta/fastapi/v2/internal/controller/video"
 	"github.com/iimeta/fastapi/v2/internal/controller/volcengine"
 	"github.com/iimeta/fastapi/v2/internal/controller/xai"
@@ -199,6 +200,20 @@ var (
 				v1.ALL("/*", func(r *ghttp.Request) {
 					common.WriteVideoNativeError(r, errors.ERR_NOT_FOUND)
 				})
+			})
+
+			s.Group("/", func(g *ghttp.RouterGroup) {
+				g.Middleware(middlewareHandlerResponse)
+				g.Middleware(middleware)
+				g.Map(sand.Routes())
+				// 官方对路径存在但方法不对的请求返回 405
+				for path, allow := range common.SandRoutes {
+					for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+						if !strings.Contains(allow, method) {
+							g.Map(map[string]any{method + ":" + path: common.SandMethodNotAllowed(allow)})
+						}
+					}
+				}
 			})
 
 			s.Group("/{provider}/v1", func(v1 *ghttp.RouterGroup) {

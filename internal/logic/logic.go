@@ -33,6 +33,7 @@ import (
 	_ "github.com/iimeta/fastapi/v2/internal/logic/provider"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/realtime"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/reseller"
+	_ "github.com/iimeta/fastapi/v2/internal/logic/sand"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/session"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/session_keep"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/sys_config"

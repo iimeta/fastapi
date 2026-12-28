@@ -50,6 +50,8 @@ type VideoNative struct {
 }
 
 var videoNatives = []*VideoNative{
+	sandNative,
+	sandArkNative, // 路径包含火山的路径, 需要排在前面
 	{
 		Provider: sconsts.PROVIDER_VOLC_ENGINE,
 		Match: func(path string) bool {
