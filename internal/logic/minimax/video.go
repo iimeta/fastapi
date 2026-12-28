@@ -61,6 +61,7 @@ func (s *sMiniMax) VideoCreate(ctx context.Context, request *ghttp.Request, fall
 			Prompt:      videoPrompt(params),
 			Seconds:     videoSeconds(params),
 			Size:        videoSize(params),
+			Resolution:  videoResolution(params),
 			VideoMode:   detectVideoMode(params),
 			RequestData: util.ConvToMap(request.GetBody()),
 		},
