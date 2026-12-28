@@ -10,6 +10,7 @@ import (
 	"github.com/gogf/gf/v2/os/gfile"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
+	"github.com/gogf/gf/v2/util/gconv"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/internal/consts"
@@ -49,6 +50,7 @@ func (s *sBailian) VideoCreate(ctx context.Context, request *ghttp.Request, fall
 			Prompt:       params.Input.Prompt,
 			Seconds:      videoSeconds(params),
 			Size:         videoSize(params),
+			Resolution:   videoResolution(params),
 			VideoMode:    detectVideoMode(params),
 			DynamicRange: videoDynamicRange(params),
 			VideoAudio:   videoAudio(params),
@@ -337,6 +339,35 @@ func videoSize(req *smodel.BailianVideoCreateReq) string {
 	}
 
 	return sconsts.VideoPricingSize(resolution, ratio)
+}
+
+// 按分辨率定价时使用; 旧版万相只传 size, 按像素总量归到对应的分辨率
+func videoResolution(req *smodel.BailianVideoCreateReq) string {
+
+	if req.Parameters != nil && req.Parameters.Size != "" {
+
+		values := gstr.Split(gstr.Replace(gstr.ToLower(req.Parameters.Size), "x", "*"), "*")
+		if len(values) != 2 {
+			return ""
+		}
+
+		switch pixels := gconv.Int(values[0]) * gconv.Int(values[1]); {
+		case pixels <= 0:
+			return ""
+		case pixels <= 500000:
+			return "480p"
+		case pixels <= 1000000:
+			return "720p"
+		default:
+			return "1080p"
+		}
+	}
+
+	if req.Parameters != nil && req.Parameters.Resolution != "" {
+		return gstr.ToLower(req.Parameters.Resolution)
+	}
+
+	return "1080p"
 }
 
 func videoDynamicRange(req *smodel.BailianVideoCreateReq) string {

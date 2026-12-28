@@ -54,13 +54,13 @@ func TestVideoListFilter(t *testing.T) {
 func TestCreateEstimate(t *testing.T) {
 
 	for _, item := range []struct {
-		body, mode, dynamicRange, audio string
-		seconds                         int
+		body, mode, resolution, dynamicRange, audio string
+		seconds                                     int
 	}{
-		{`{"model":"happywan-1.0","input":{"prompt":"a"},"parameters":{"resolution":"480P","dynamic_range":"HDR","audio":false}}`, "no_video_input", "hdr", "off", 0},
-		{`{"model":"wan3.0-video","input":{"prompt":"a","media":[{"type":"reference_video","url":"https://a/v.mp4"}]},"parameters":{"duration":10}}`, "has_video_input", "sdr", "on", 10},
-		{`{"model":"wan2.2-t2v-plus","input":{"prompt":"a"},"parameters":{"size":"832*480"}}`, "no_video_input", "sdr", "on", 5},
-		{`{"model":"wan3.0-video","input":{"prompt":"a"},"parameters":{"duration":-1}}`, "no_video_input", "sdr", "on", 0},
+		{`{"model":"happywan-1.0","input":{"prompt":"a"},"parameters":{"resolution":"480P","dynamic_range":"HDR","audio":false}}`, "no_video_input", "480p", "hdr", "off", 0},
+		{`{"model":"wan3.0-video","input":{"prompt":"a","media":[{"type":"reference_video","url":"https://a/v.mp4"}]},"parameters":{"duration":10}}`, "has_video_input", "1080p", "sdr", "on", 10},
+		{`{"model":"wan2.2-t2v-plus","input":{"prompt":"a"},"parameters":{"size":"832*480"}}`, "no_video_input", "480p", "sdr", "on", 5},
+		{`{"model":"wan3.0-video","input":{"prompt":"a"},"parameters":{"duration":-1}}`, "no_video_input", "1080p", "sdr", "on", 0},
 	} {
 
 		req := new(smodel.BailianVideoCreateReq)
@@ -68,8 +68,8 @@ func TestCreateEstimate(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if mode, dynamicRange, audio, seconds := detectVideoMode(req), videoDynamicRange(req), videoAudio(req), videoSeconds(req); mode != item.mode || dynamicRange != item.dynamicRange || audio != item.audio || seconds != item.seconds {
-			t.Errorf("%s: got %s %s %s %d", item.body, mode, dynamicRange, audio, seconds)
+		if mode, resolution, dynamicRange, audio, seconds := detectVideoMode(req), videoResolution(req), videoDynamicRange(req), videoAudio(req), videoSeconds(req); mode != item.mode || resolution != item.resolution || dynamicRange != item.dynamicRange || audio != item.audio || seconds != item.seconds {
+			t.Errorf("%s: got %s %s %s %s %d", item.body, mode, resolution, dynamicRange, audio, seconds)
 		}
 	}
 }
