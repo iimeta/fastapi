@@ -14,6 +14,7 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
+	"github.com/iimeta/fastapi-sdk/v2/volcengine"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/dao"
 	"github.com/iimeta/fastapi/v2/internal/errors"
@@ -442,11 +443,13 @@ func convTaskVideoToVolcRes(ctx context.Context, task *entity.TaskVideo) map[str
 		}
 	}
 
+	content, _ := res["content"].(map[string]any)
+	volcengine.TrimContentUrls(content)
+
 	if res["status"] != "succeeded" {
 		return res
 	}
 
-	content, _ := res["content"].(map[string]any)
 	if content == nil {
 		content = make(map[string]any)
 	}

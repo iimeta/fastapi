@@ -78,7 +78,7 @@ func TestConvTaskVideoToVolcRes(t *testing.T) {
 		VideoId: "video_1", JobId: "cgt-1", Model: "public", Status: "completed", CompletedAt: 1, VideoUrl: "https://cdn/v.mp4", LastFrameUrl: "https://cdn/l.png",
 		ResponseData: map[string]any{
 			"id": "cgt-1", "model": "ep-1", "status": "succeeded", "created_at": 1, "seed": 7, "resolution": "720p", "new_field": "kept", "draft_task_id": "cgt-0",
-			"content": map[string]any{"video_url": "https://up/v.mp4", "last_frame_url": "https://up/l.png"},
+			"content": map[string]any{"video_url": "https://up/v.mp4", "last_frame_url": "https://up/l.png", "extra_url": "https://up/x.mp4?sign=1", "new_field": "kept"},
 			"usage":   map[string]any{"completion_tokens": 10},
 		},
 		RequestData: map[string]any{"content": bson.A{bson.D{{Key: "draft_task", Value: bson.D{{Key: "id", Value: "video_0"}}}}}}, // 与数据库读出的类型一致
@@ -88,13 +88,19 @@ func TestConvTaskVideoToVolcRes(t *testing.T) {
 	content := res["content"].(map[string]any)
 
 	if res["id"] != "video_1" || res["model"] != "public" || res["status"] != "succeeded" || res["new_field"] != "kept" || res["draft_task_id"] != "video_0" ||
-		content["video_url"] != "https://cdn/v.mp4" || content["last_frame_url"] != "https://cdn/l.png" {
+		content["video_url"] != "https://cdn/v.mp4" || content["last_frame_url"] != "https://cdn/l.png" || content["new_field"] != "kept" {
 		t.Fatalf("res = %v", res)
 	}
 
 	data, _ := json.Marshal(res)
-	if strings.Contains(string(data), "cgt-") || strings.Contains(string(data), "ep-1") {
+	if strings.Contains(string(data), "cgt-") || strings.Contains(string(data), "ep-1") || strings.Contains(string(data), "https://up/") {
 		t.Fatalf("upstream value leaked: %s", data)
+	}
+
+	// 没有完成时也不能带出上游链接
+	task.Status = "in_progress"
+	if data, _ = json.Marshal(convTaskVideoToVolcRes(ctx, task)); strings.Contains(string(data), "https://up/x") {
+		t.Fatalf("upstream url leaked: %s", data)
 	}
 
 	// 还没有上游响应时用请求参数补齐
