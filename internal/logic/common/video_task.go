@@ -49,6 +49,38 @@ type VideoSubmit struct {
 	Response func(videoId string, upstream []byte) []byte // 组装返回给客户端的响应
 
 	AllowUnpriced bool // 上游会返回实际费用的厂商, 没有匹配的价格档位时也能计费, 不拒绝提交
+
+	Path          func(model string) string // 不为空时按上游模型名生成提交路径, 不使用渠道配置的路径
+	IsModelInPath bool                      // 模型写在路径里的厂商, 请求体原样提交, 不写入模型名
+
+	NewId func() string                                                             // 生成返回给客户端的任务号, 为空时使用默认格式
+	Send  func(ctx context.Context, modelAgentId string, submit func() error) error // 包装向上游的提交, 用于限速; 返回 UpstreamLimitedError 表示没有发出请求
+
+	// 提交结果不明时向上游确认任务是否已经创建, 返回与创建接口相同的响应, 没有确认到时返回空
+	Confirm func(ctx context.Context, adapter sdk.AdapterOfficialGroup) []byte
+}
+
+// UpstreamLimitedError 渠道的上游调用次数已用完, 请求没有发给上游
+type UpstreamLimitedError struct {
+	Err error
+}
+
+func (e *UpstreamLimitedError) Error() string {
+	return e.Err.Error()
+}
+
+func (e *UpstreamLimitedError) Unwrap() error {
+	return e.Err
+}
+
+func IsUpstreamLimited(err error) bool {
+	limited := &UpstreamLimitedError{}
+	return errors.As(err, &limited)
+}
+
+// 引用了只存在于某个上游账号的内容, 不能换渠道或密钥
+func (s *VideoSubmit) isPinned() bool {
+	return s.Pin != nil
 }
 
 // SubmitUnknownError 提交结果不明(上游可能已经受理)或已经产生费用: 不能重新提交, 也不能换渠道或换分组
@@ -106,8 +138,11 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 			return
 		}
 
-		// 递归重试会覆盖 responseBytes 和 err, 中间状态只记录本次的错误
-		after.Error = err
+		// 递归重试会覆盖 responseBytes 和 err, 中间状态只记录本次的错误.
+		// 任务已落库说明上游已创建任务, 即使上游返回了错误也按创建成功记录, 由后台继续查询和结算
+		if after.Error = err; after.IsTaskSaved {
+			after.Error = nil
+		}
 		after.RetryInfo = retryInfo
 		after.TotalTime = totalTime
 		after.ResponseData = util.ConvToMap(responseBytes)
@@ -132,6 +167,22 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 		}
 	}
 
+	// 渠道用尽后会从头再选, 欠费等账号错误用同一密钥重试没有意义, 直接看下一个渠道或后备渠道
+	if accountErr := accountErrors(ctx)[mak.RealKey]; accountErr != nil {
+
+		err = accountErr
+
+		nextRetry, nextAgent, nextModel, ok := nextVideoAttempt(ctx, mak, fallbackModelAgent, fallbackModel, retry)
+		if !ok || submit.isPinned() {
+			return nil, err
+		}
+
+		retryInfo = &mcommon.Retry{IsRetry: true, RetryCount: len(retry), ErrMsg: err.Error()}
+		attempt = CaptureAttempt(ctx, now, totalTime)
+
+		return SubmitVideoTask(g.RequestFromCtx(ctx).GetCtx(), submit, nextAgent, nextModel, nextRetry...)
+	}
+
 	if provider := GetProviderCode(ctx, mak.Provider); provider != submit.Provider {
 		logger.Errorf(ctx, "SubmitVideoTask model: %s, channel provider: %s, want: %s", submit.Model, provider, submit.Provider)
 		err = errors.ERR_UNSUPPORTED_ENDPOINT
@@ -147,30 +198,71 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 		}
 	}
 
-	body, err := replaceVideoModel(mak, submit.Body)
-	if err != nil {
-		logger.Error(ctx, err)
-		err = errors.NewError(400, "invalid_request_error", "Invalid JSON body.", "invalid_request_error", nil)
-		return nil, err
+	body := submit.Body
+
+	if submit.Path != nil {
+		mak.Path = submit.Path(resolveVideoModel(mak, submit.Model))
+	}
+
+	if !submit.IsModelInPath {
+		if body, err = replaceVideoModel(mak, body); err != nil {
+			logger.Error(ctx, err)
+			err = errors.NewError(400, "invalid_request_error", "Invalid JSON body.", "invalid_request_error", nil)
+			return nil, err
+		}
 	}
 
 	// 客户端断开不能中断提交, 否则上游已受理的任务会失去跟踪
-	submitTime := gtime.TimestampMilli()
-	upstreamBytes, responseHeader, err := newVideoAdapter(ctx, mak, submit.Header).VideoCreateOfficial(gctx.NeverDone(ctx), body)
+	var (
+		adapter        = newVideoAdapter(ctx, mak, submit.Header)
+		submitTime     = gtime.TimestampMilli()
+		upstreamBytes  []byte
+		responseHeader http.Header
+		jobId          string
+	)
+
+	send := func() (err error) {
+		upstreamBytes, responseHeader, err = adapter.VideoCreateOfficial(gctx.NeverDone(ctx), body)
+		return err
+	}
+
+	if submit.Send != nil && mak.ModelAgent != nil {
+		err = submit.Send(ctx, mak.ModelAgent.Id, send)
+	} else {
+		err = send()
+	}
+
 	totalTime = gtime.TimestampMilli() - submitTime
 
 	if err != nil {
 		logger.Error(ctx, err)
+		jobId = sdk.ParseVideoErrorTaskId(submit.Provider, err)
+	}
+
+	if err != nil && jobId == "" && submit.Confirm != nil && !serrors.IsSubmitRejected(err) {
+		if confirmed := submit.Confirm(gctx.NeverDone(ctx), adapter); len(confirmed) > 0 {
+			logger.Errorf(ctx, "SubmitVideoTask model: %s, submit result unknown but the task is found in upstream: %s, error: %v", submit.Model, confirmed, err)
+			upstreamBytes, err = confirmed, nil
+		}
+	}
+
+	if err != nil && jobId == "" {
 
 		maskUpstreamError(err, mak.RealModel.Model, submit.Model)
 		for upstream, public := range submit.Mask {
 			maskUpstreamError(err, upstream, public)
 		}
 
-		// 记录错误次数和禁用
-		service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
+		isRetry, isDisabled := true, false
 
-		isRetry, isDisabled := IsNeedRetry(err)
+		if IsUpstreamLimited(err) {
+			// 没有发出请求, 不算渠道出错, 只是本次请求不再使用该渠道
+			service.Session().RecordErrorModelAgent(ctx, mak.ModelAgent.Id)
+		} else {
+			// 记录错误次数和禁用
+			service.Common().RecordError(ctx, mak.RealModel, mak.Key, mak.ModelAgent)
+			isRetry, isDisabled = IsNeedRetry(err)
+		}
 
 		if isDisabled {
 			// 闭包异步执行, 先取出密钥和错误信息: 外层 err 之后可能被重试结果覆盖
@@ -188,6 +280,10 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 			return nil, err
 		}
 
+		if upstream := (&serrors.UpstreamError{}); errors.As(err, &upstream) && upstream.IsAccountError {
+			accountErrors(ctx)[mak.RealKey] = err
+		}
+
 		// 上游拒绝了任务但已经产生费用(如 xAI 审核失败): 照常计费, 重新提交会再次产生费用
 		if job, ok := sdk.VideoJobFromError(err); ok && job.Usage != nil && job.Usage.CostInUsdTicks > 0 {
 			logger.Errorf(ctx, "SubmitVideoTask model: %s, rejected with cost, will not resubmit, error: %v", submit.Model, err)
@@ -196,7 +292,7 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 			return nil, err
 		}
 
-		if !isRetry || submit.Pin != nil {
+		if !isRetry || submit.isPinned() {
 			return nil, err
 		}
 
@@ -215,7 +311,13 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 		return SubmitVideoTask(g.RequestFromCtx(ctx).GetCtx(), submit, nextAgent, nextModel, nextRetry...)
 	}
 
-	jobId := sdk.ParseVideoTaskId(submit.Provider, upstreamBytes)
+	// 上游返回错误但任务已经创建: 保存任务并继续跟踪, 把错误中的任务号换成网关任务号后原样返回
+	createdErr := err
+
+	if jobId == "" {
+		jobId = sdk.ParseVideoTaskId(submit.Provider, upstreamBytes)
+	}
+
 	if jobId == "" {
 		logger.Errorf(ctx, "SubmitVideoTask model: %s, missing task id in upstream response: %s", submit.Model, upstreamBytes)
 		err = &SubmitUnknownError{Err: errors.NewError(502, "invalid_upstream_response", "The upstream response does not contain a task id.", "server_error", nil)}
@@ -223,6 +325,9 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 	}
 
 	after.VideoId = "video_" + gtrace.GetTraceID(ctx)
+	if submit.NewId != nil {
+		after.VideoId = submit.NewId()
+	}
 
 	if err = saveVideoTask(ctx, mak, &after, submit.Callback, jobId, submitTime); err != nil {
 		// 上游任务已经创建, 必须留下上游任务号便于人工处理, 不能重新提交
@@ -231,9 +336,37 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 		return nil, err
 	}
 
+	if createdErr != nil {
+
+		maskUpstreamError(createdErr, mak.RealModel.Model, submit.Model)
+		maskUpstreamError(createdErr, jobId, after.VideoId)
+		for upstream, public := range submit.Mask {
+			maskUpstreamError(createdErr, upstream, public)
+		}
+
+		err = &SubmitUnknownError{Err: createdErr}
+		return nil, err
+	}
+
 	WritePassthroughHeaders(ctx, mak.Passthrough, responseHeader)
 
 	return submit.Response(after.VideoId, upstreamBytes), nil
+}
+
+const videoAccountErrorsKey = "video_account_errors"
+
+// 本次请求中因渠道账号错误(欠费、密钥失效等)失败过的密钥, 切换分组后仍然有效
+func accountErrors(ctx context.Context) map[string]error {
+
+	r := g.RequestFromCtx(ctx)
+
+	accountErrors, ok := r.GetCtxVar(videoAccountErrorsKey).Val().(map[string]error)
+	if !ok {
+		accountErrors = make(map[string]error)
+		r.SetCtxVar(videoAccountErrorsKey, accountErrors)
+	}
+
+	return accountErrors
 }
 
 // 决定确定未受理的提交下一次使用的渠道: 先换渠道, 渠道用尽后切换计费方式, 再使用后备渠道和后备模型
@@ -299,7 +432,10 @@ func saveVideoTask(ctx context.Context, mak *MAK, after *mcommon.AfterHandler, c
 	return err
 }
 
-const maxInlineMediaSize = 1024
+const (
+	maxInlineMediaSize  = 1024
+	maxInlineStringSize = 256 * 1024 // 部分厂商的 Base64 不带 data: 前缀, 超过该长度的一律视为素材
+)
 
 // 去掉请求数据中内联的 Base64 素材, 只保留开头用于辨认
 func trimInlineMedia(value any) any {
@@ -318,7 +454,7 @@ func trimInlineMedia(value any) any {
 		}
 		return list
 	case string:
-		if len(v) > maxInlineMediaSize && strings.HasPrefix(v, "data:") {
+		if len(v) > maxInlineStringSize || (len(v) > maxInlineMediaSize && strings.HasPrefix(v, "data:")) {
 			return v[:64] + "...(omitted)"
 		}
 		return v
@@ -338,6 +474,28 @@ func replaceVideoModel(mak *MAK, body []byte) ([]byte, error) {
 	modelName := ""
 	_ = json.Unmarshal(fields["model"], &modelName)
 
+	modelName = resolveVideoModel(mak, modelName)
+
+	// 不经过解析再编码, 否则重复字段会被合并, 上游本应拒绝的请求会变成合法请求
+	if result, count, err := RewriteJsonStrings(body, func(depth int, key, value string) (string, bool) {
+		return modelName, depth == 1 && key == "model"
+	}); err == nil && count > 0 {
+		return result, nil
+	}
+
+	value, err := json.Marshal(modelName)
+	if err != nil {
+		return nil, err
+	}
+
+	fields["model"] = value
+
+	return json.Marshal(fields)
+}
+
+// 按渠道的模型替换规则取上游模型名
+func resolveVideoModel(mak *MAK, modelName string) string {
+
 	if !gstr.Contains(mak.RealModel.Model, "*") {
 		modelName = mak.RealModel.Model
 	}
@@ -352,14 +510,7 @@ func replaceVideoModel(mak *MAK, body []byte) ([]byte, error) {
 		}
 	}
 
-	value, err := json.Marshal(modelName)
-	if err != nil {
-		return nil, err
-	}
-
-	fields["model"] = value
-
-	return json.Marshal(fields)
+	return modelName
 }
 
 // 上游错误文案中的模型名、任务号换回客户端请求的值, 不外露模型替换规则和上游任务号
@@ -373,7 +524,7 @@ func maskUpstreamError(err error, upstreamValue, requestValue string) {
 	upstream.Body = bytes.ReplaceAll(upstream.Body, []byte(upstreamValue), []byte(requestValue))
 }
 
-// 固定使用原任务的渠道和密钥
+// 固定使用原任务或素材所在的渠道和密钥
 func pinVideoChannel(ctx context.Context, mak *MAK, task *entity.TaskVideo) error {
 
 	channel, err := GetVideoTaskChannel(ctx, task)
@@ -381,22 +532,44 @@ func pinVideoChannel(ctx context.Context, mak *MAK, task *entity.TaskVideo) erro
 		return err
 	}
 
-	modelAgent, err := service.ModelAgent().GetCache(ctx, task.ModelAgentId)
-	if err != nil || modelAgent == nil {
-		modelAgent, err = service.ModelAgent().GetById(ctx, task.ModelAgentId)
+	return pinChannel(ctx, mak, task.ModelAgentId, channel.Key)
+}
+
+// 固定使用指定的渠道和密钥提交新任务. 渠道或密钥停用、渠道没有绑定请求的模型、分组不允许使用该渠道时都不能提交.
+// 直接查询数据库, 缓存中的渠道和密钥可能已经失效
+func pinChannel(ctx context.Context, mak *MAK, modelAgentId, key string) error {
+
+	modelAgent, err := service.ModelAgent().GetById(ctx, modelAgentId)
+	if err != nil {
+		logger.Errorf(ctx, "pinChannel model agent: %s, error: %v", modelAgentId, err)
+		return errors.ERR_NO_AVAILABLE_MODEL_AGENT
 	}
 
-	// 停用的渠道只保留对旧任务的查询和取消, 不再接受新任务
-	if err != nil || modelAgent == nil || modelAgent.Status != 1 {
+	if modelAgent.Status != 1 || !slices.Contains(modelAgent.Models, mak.RealModel.Id) ||
+		(mak.Group != nil && mak.Group.IsEnableModelAgent && !slices.Contains(mak.Group.ModelAgents, modelAgent.Id)) {
+		logger.Errorf(ctx, "pinChannel model agent: %s is not available, status: %d, model: %s", modelAgent.Id, modelAgent.Status, mak.RealModel.Id)
 		return errors.ERR_NO_AVAILABLE_MODEL_AGENT
+	}
+
+	keys, err := service.ModelAgent().GetKeys(ctx, modelAgent.Id)
+	if err != nil {
+		return err
+	}
+
+	index := slices.IndexFunc(keys, func(k *model.Key) bool {
+		return k.Key == key && k.Status == 1
+	})
+	if index < 0 {
+		logger.Errorf(ctx, "pinChannel model agent: %s, the key is not available", modelAgent.Id)
+		return errors.ERR_NO_AVAILABLE_MODEL_AGENT_KEY
 	}
 
 	mak.ModelAgent = modelAgent
 	mak.Provider = modelAgent.ProviderId
 	mak.BaseUrl = modelAgent.BaseUrl
 	mak.Path = modelAgent.Path
-	mak.Key = &model.Key{Key: channel.Key, ProviderId: modelAgent.ProviderId}
-	mak.RealKey = channel.Key
+	mak.Key = keys[index]
+	mak.RealKey = keys[index].Key
 
 	return nil
 }

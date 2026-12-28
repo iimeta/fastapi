@@ -345,7 +345,9 @@ func middleware(r *ghttp.Request) {
 	}
 
 	if config.Cfg.Debug.Open {
-		if gstr.HasPrefix(r.GetHeader("Content-Type"), "application/json") {
+		if common.IsVideoLogQuiet(r.URL.Path) {
+			logger.Debugf(r.GetCtx(), "middleware url: %s, Content-Type: %s, Content-Length: %d", r.URL.Path, r.GetHeader("Content-Type"), r.ContentLength)
+		} else if gstr.HasPrefix(r.GetHeader("Content-Type"), "application/json") {
 			logger.Debugf(r.GetCtx(), "middleware url: %s, request body: %s", r.GetUrl(), r.GetBodyString())
 		} else {
 			logger.Debugf(r.GetCtx(), "middleware url: %s, Content-Type: %s, form data: %+v", r.GetUrl(), r.GetHeader("Content-Type"), parseMultipartFormData(r))
@@ -371,7 +373,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 
 	// There's custom buffer content, it then exits current handler.
 	if r.Response.BufferLength() > 0 {
-		if config.Cfg.Debug.Open {
+		if config.Cfg.Debug.Open && !common.IsVideoLogQuiet(r.URL.Path) {
 			if gstr.HasPrefix(r.Response.Header().Get("Content-Type"), "application/json") {
 				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", r.GetUrl(), r.Response.BufferString())
 			}
@@ -457,7 +459,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 				Data:    res,
 			}
 
-			if config.Cfg.Debug.Open {
+			if config.Cfg.Debug.Open && !common.IsVideoLogQuiet(r.URL.Path) {
 				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", r.GetUrl(), gjson.MustEncodeString(content))
 			}
 

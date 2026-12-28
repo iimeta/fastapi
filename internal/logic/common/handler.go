@@ -492,6 +492,7 @@ func newTaskVideo(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) do
 		ProviderCode:       GetProviderCode(ctx, mak.Provider),
 		Format:             after.VideoFormat,
 		VideoMode:          after.VideoMode,
+		ExternalTaskId:     after.ExternalTaskId,
 		Rid:                service.Session().GetRid(ctx),
 		Creator:            service.Session().GetSecretKey(ctx),
 	}

@@ -34,6 +34,7 @@ type AfterHandler struct {
 	DynamicRange           string // 视频动态范围[sdr, hdr]
 	VideoAudio             string // 视频有无声音[on, off]
 	VideoFormat            string // 视频请求数据的格式[openai, official]
+	ExternalTaskId         string // 客户端自定义的任务ID
 	IsTaskSaved            bool   // 任务已在请求内同步落库, 后置处理不再重复插入
 	IsBillError            bool   // 上游拒绝了任务但已经产生费用, 按 Usage 计费, 没有任务需要落库
 	IsVolcEngine           bool
