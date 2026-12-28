@@ -267,6 +267,7 @@ type VideoGenerationSpend struct {
 	InputSeconds  float64           `bson:"input_seconds,omitempty"  json:"input_seconds,omitempty"`  // 计费的输入视频秒数
 	OutputSeconds float64           `bson:"output_seconds,omitempty" json:"output_seconds,omitempty"` // 计费的输出视频秒数
 	Query         VideoPricingQuery `bson:"-" json:"-"`                                               // 匹配价格档位的条件
+	IsUnpriced    bool              `bson:"-" json:"-"`                                               // 没有匹配的价格档位, 也没有默认档位
 
 	IsEstimated bool `bson:"is_estimated,omitempty"   json:"is_estimated,omitempty"` // 上游没有返回用量, 按估算值计费
 }

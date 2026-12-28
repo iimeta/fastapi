@@ -47,6 +47,8 @@ type VideoSubmit struct {
 	Mask     map[string]string                            // 上游错误文案中需要替换的内容, 如把上游任务号换回网关任务号
 	Pin      *entity.TaskVideo                            // 不为空时固定使用该任务的渠道和密钥(引用了该任务在上游的产物, 换渠道会失效)
 	Response func(videoId string, upstream []byte) []byte // 组装返回给客户端的响应
+
+	AllowUnpriced bool // 上游会返回实际费用的厂商, 没有匹配的价格档位时也能计费, 不拒绝提交
 }
 
 // SubmitUnknownError 提交结果不明(上游可能已经受理)或已经产生费用: 不能重新提交, 也不能换渠道或换分组
@@ -134,6 +136,15 @@ func SubmitVideoTask(ctx context.Context, submit *VideoSubmit, fallbackModelAgen
 		logger.Errorf(ctx, "SubmitVideoTask model: %s, channel provider: %s, want: %s", submit.Model, provider, submit.Provider)
 		err = errors.ERR_UNSUPPORTED_ENDPOINT
 		return nil, err
+	}
+
+	// 没有匹配的价格档位时不能提交, 否则上游收费而网关无法计费
+	if !submit.AllowUnpriced && slices.Contains(mak.ReqModel.Pricing.BillingItems, "video_generation") {
+		if spend := videoBilling(ctx, mak, &after); spend.VideoGeneration == nil || spend.VideoGeneration.IsUnpriced {
+			err = errors.NewError(500, "model_price_not_configured", "The price of this model is not configured for the requested video.", "server_error", nil)
+			logger.Error(ctx, err)
+			return nil, err
+		}
 	}
 
 	body, err := replaceVideoModel(mak, submit.Body)

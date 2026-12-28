@@ -49,6 +49,7 @@ func (s *sXAI) VideoCreate(ctx context.Context, request *ghttp.Request, fallback
 			Resolution: videoResolution(params),
 			VideoMode:  detectVideoMode(params),
 		},
+		AllowUnpriced: true, // 上游返回 cost_in_usd_ticks
 		Response: func(videoId string, upstream []byte) []byte {
 			return gjson.MustEncode(map[string]any{"request_id": videoId})
 		},

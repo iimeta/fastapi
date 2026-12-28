@@ -1222,6 +1222,7 @@ func videoGeneration(ctx context.Context, mak *MAK, billingData *common.BillingD
 	if spend.VideoGeneration.Pricing == nil {
 		logger.Errorf(ctx, "videoGeneration model: %s no pricing matched, size: %s, resolution: %s, mode: %s", mak.ReqModel.Model, size, reqRes, mode)
 		spend.VideoGeneration.Pricing = new(common.VideoGenerationPricing)
+		spend.VideoGeneration.IsUnpriced = true
 	}
 
 	spend.VideoGeneration.Seconds = billingData.Seconds
