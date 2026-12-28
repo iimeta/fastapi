@@ -503,7 +503,8 @@ func newTaskVideo(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) do
 			taskVideo.Width = after.Spend.VideoGeneration.Pricing.Width
 			taskVideo.Height = after.Spend.VideoGeneration.Pricing.Height
 		}
-		if len(mak.ReqModel.Pricing.VideoGeneration) > 1 {
+		// 创建时没有匹配的档位(如请求只有尺寸、价格按分辨率配置), 也由后台按上游返回的实际分辨率重新选择
+		if len(mak.ReqModel.Pricing.VideoGeneration) > 1 || after.Spend.VideoGeneration.IsUnpriced {
 			taskVideo.Pricing = &mcommon.VideoPricingSnapshot{
 				Pricings: mak.ReqModel.Pricing.VideoGeneration,
 				Query:    after.Spend.VideoGeneration.Query,
