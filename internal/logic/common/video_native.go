@@ -209,6 +209,54 @@ var videoNatives = []*VideoNative{
 			}
 		},
 	},
+	{
+		Provider:   sconsts.PROVIDER_KLING,
+		IsLogQuiet: true,
+		Match: func(path string) bool {
+			return path == "/kling" || strings.HasPrefix(path, "/kling/")
+		},
+		Codes: map[int]string{
+			http.StatusBadRequest:          "1201",
+			http.StatusUnauthorized:        "1002",
+			http.StatusForbidden:           "1103",
+			http.StatusNotFound:            "1203",
+			http.StatusTooManyRequests:     "1101",
+			http.StatusInternalServerError: "5000",
+			http.StatusServiceUnavailable:  "5001",
+			http.StatusGatewayTimeout:      "5002",
+		},
+		NotFoundCode: "1203",
+		ErrorCodes: map[string]*VideoNativeError{
+			"invalid_request_error": {Status: http.StatusUnauthorized, Code: "1001"}, // 没有传密钥
+			"model_disabled":        {Status: http.StatusForbidden, Code: "1103"},
+			"group_disabled":        {Status: http.StatusForbidden, Code: "1103"},
+			"group_expired":         {Status: http.StatusForbidden, Code: "1103"},
+			"unsupported_endpoint":  {Status: http.StatusNotFound, Code: "1203"},
+			"unknown_url":           {Status: http.StatusNotFound, Code: "1202"},
+		},
+		AccountError: &VideoNativeError{Status: http.StatusServiceUnavailable, Code: "5001", Message: "The service is temporarily unavailable, please try again later."},
+		Parse: func(body []byte) *VideoNativeError {
+			j := gjson.New(body)
+			return &VideoNativeError{
+				Code:    j.Get("code").String(),
+				Message: j.Get("message").String(),
+			}
+		},
+		Body: func(ctx context.Context, e *VideoNativeError) any {
+
+			// 官方的错误码是整数
+			code := gconv.Int(e.Code)
+			if code == 0 {
+				code = 5000
+			}
+
+			return map[string]any{
+				"code":       code,
+				"message":    e.Message,
+				"request_id": gtrace.GetTraceID(ctx),
+			}
+		},
+	},
 }
 
 // IsVideoLogQuiet 该路径的请求和响应正文是否不写入调试日志

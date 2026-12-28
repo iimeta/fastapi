@@ -29,6 +29,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/controller/google"
 	"github.com/iimeta/fastapi/v2/internal/controller/health"
 	"github.com/iimeta/fastapi/v2/internal/controller/image"
+	"github.com/iimeta/fastapi/v2/internal/controller/kling"
 	"github.com/iimeta/fastapi/v2/internal/controller/minimax"
 	"github.com/iimeta/fastapi/v2/internal/controller/moderation"
 	"github.com/iimeta/fastapi/v2/internal/controller/openai"
@@ -186,6 +187,18 @@ var (
 				v2.Bind(
 					minimax.NewV1(),
 				)
+			})
+
+			s.Group("/kling", func(v1 *ghttp.RouterGroup) {
+				v1.Middleware(middlewareHandlerResponse)
+				v1.Middleware(middleware)
+				v1.Bind(
+					kling.NewV1(),
+				)
+				// 没有支持的官方路径明确返回不支持, 不能落到其他路由
+				v1.ALL("/*", func(r *ghttp.Request) {
+					common.WriteVideoNativeError(r, errors.ERR_NOT_FOUND)
+				})
 			})
 
 			s.Group("/{provider}/v1", func(v1 *ghttp.RouterGroup) {

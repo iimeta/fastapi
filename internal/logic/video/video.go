@@ -111,6 +111,13 @@ func (s *sVideo) Create(ctx context.Context, params *v1.CreateReq, fallbackModel
 		return response, err
 	}
 
+	// 可灵只支持官方格式的 /kling 接口, 当场拒绝, 不能等到后台提交时才失败
+	if common.GetProviderCode(ctx, mak.Provider) == sconsts.PROVIDER_KLING {
+		err = errors.ERR_UNSUPPORTED_ENDPOINT
+		logger.Error(ctx, err)
+		return response, err
+	}
+
 	videoId = "video_" + gtrace.GetTraceID(ctx)
 
 	requestData, inputFilePaths, err = persistVideoCreateInput(ctx, params)
@@ -193,6 +200,13 @@ func (s *sVideo) Remix(ctx context.Context, params *v1.RemixReq, fallbackModelAg
 	mak.Model = origin.Model
 
 	if err = mak.InitMAK(ctx); err != nil {
+		logger.Error(ctx, err)
+		return response, err
+	}
+
+	// 可灵只支持官方格式的 /kling 接口, 当场拒绝, 不能等到后台提交时才失败
+	if common.GetProviderCode(ctx, mak.Provider) == sconsts.PROVIDER_KLING {
+		err = errors.ERR_UNSUPPORTED_ENDPOINT
 		logger.Error(ctx, err)
 		return response, err
 	}

@@ -23,6 +23,7 @@ import (
 	_ "github.com/iimeta/fastapi/v2/internal/logic/group"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/image"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/key"
+	_ "github.com/iimeta/fastapi/v2/internal/logic/kling"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/log"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/minimax"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/model"
