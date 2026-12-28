@@ -15,6 +15,7 @@ import (
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
+	ssand "github.com/iimeta/fastapi-sdk/v2/sand"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/controller/anthropic"
@@ -548,7 +549,8 @@ func sanitizeLogString(s string) string {
 }
 
 func calcReceiveTime(r *ghttp.Request) {
-	if gstr.Contains(r.Header.Get("Content-Type"), "multipart/") {
+	// Sand.ai 素材上传需要原样转发表单, 不能先解析
+	if gstr.Contains(r.Header.Get("Content-Type"), "multipart/") && r.URL.Path != ssand.ASSET_PATH {
 		r.GetMultipartForm()
 	} else {
 		_ = r.GetBody()

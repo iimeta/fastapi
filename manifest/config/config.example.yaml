@@ -2,7 +2,7 @@
 server:
   address: ":8000"
   readTimeout: 300s
-  clientMaxBodySize: 100m
+  clientMaxBodySize: 100m  # 请求体大小上限, 使用Sand.ai素材上传接口时需要调到202m以上(单个视频最大200MB)
 
 # Redis配置
 redis:

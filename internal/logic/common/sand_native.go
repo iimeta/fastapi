@@ -107,6 +107,34 @@ var sandArkNative = &VideoNative{
 	Header:     sandErrorHeader,
 }
 
+// Sand.ai 素材接口的错误格式: {"code":"00003","message":"...","details":null}
+var sandAssetNative = &VideoNative{
+	Provider:   sconsts.PROVIDER_SAND,
+	IsLogQuiet: true,
+	Match: func(path string) bool {
+		return path == sand.ASSET_PATH || strings.HasPrefix(path, sand.ASSET_PATH+"/")
+	},
+	Codes: map[int]string{
+		http.StatusBadRequest:           "00003",
+		http.StatusUnauthorized:         "00001",
+		http.StatusForbidden:            "00002",
+		http.StatusNotFound:             "00005",
+		http.StatusUnsupportedMediaType: "00003",
+		http.StatusTooManyRequests:      "00009",
+	},
+	NotFoundCode: "00005",
+	Parse:        sandNative.Parse,
+	Body: func(ctx context.Context, e *VideoNativeError) any {
+		if e.Code == "" {
+			e.Code = "00006"
+		}
+		return map[string]any{"code": e.Code, "message": e.Message, "details": e.Details}
+	},
+	// 没有可用的模型或额度不足时不能上传
+	ErrorCodes: sandErrorCodes(http.StatusForbidden, "00002", "00002"),
+	Header:     sandErrorHeader,
+}
+
 // 官方的余额不足和模型不可用都是 400, 与网关默认的状态码不同
 func sandErrorCodes(status int, quotaCode, modelCode string) map[string]*VideoNativeError {
 
@@ -141,17 +169,22 @@ var SandRoutes = map[string]string{
 	sand.NATIVE_PATH + "/{generation_id}": http.MethodGet,
 	sand.ARK_PATH:                         http.MethodPost,
 	sand.ARK_PATH + "/{task_id}":          http.MethodGet,
+	sand.ASSET_PATH:                       http.MethodPost,
+	sand.ASSET_PATH + "/{asset_id}":       http.MethodGet + ", " + http.MethodDelete,
 }
 
 func SandMethodNotAllowed(allow string) func(r *ghttp.Request) {
 	return func(r *ghttp.Request) {
 
-		code := "invalid_request"
+		status, code := http.StatusMethodNotAllowed, "invalid_request"
 		if sandArkNative.Match(r.URL.Path) {
 			code = "InvalidParameter"
+		} else if sandAssetNative.Match(r.URL.Path) {
+			// 素材接口的方法错误官方返回 400
+			status, code = http.StatusBadRequest, "00010"
 		}
 
 		r.Response.Header().Set("Allow", allow)
-		r.SetError(&VideoNativeError{Status: http.StatusMethodNotAllowed, Code: code, Message: "Method " + r.Method + " is not allowed for this resource."})
+		r.SetError(&VideoNativeError{Status: status, Code: code, Message: "Method " + r.Method + " is not allowed for this resource."})
 	}
 }

@@ -58,9 +58,26 @@ func (s *sSand) VideoCreate(ctx context.Context, request *ghttp.Request, path st
 
 	requestData := util.ConvToMap(body)
 
-	// 网关还没有素材接口, 请求中的素材号都不是当前用户的
+	// 素材只能在上传时的上游账号中使用, 固定使用上传时的渠道
+	var pin *entity.TaskVideo
+
 	body, mask, err := replaceAssets(path, body, func(assetId string) (string, error) {
-		return "", newAssetNotFound(path, assetId)
+
+		asset, err := findAsset(ctx, assetId)
+		if err != nil {
+			if common.IsVideoTaskNotFound(err) {
+				err = newAssetNotFound(path, assetId)
+			}
+			return "", err
+		}
+
+		if pin == nil {
+			pin = &entity.TaskVideo{ProviderCode: sconsts.PROVIDER_SAND, ModelAgentId: asset.ModelAgentId, ModelAgent: asset.ModelAgent, Key: asset.Key}
+		} else if pin.ModelAgentId != asset.ModelAgentId {
+			return "", newAssetInvalid(path, "The assets were uploaded to different channels, please upload them again.")
+		}
+
+		return asset.UpstreamId, nil
 	})
 	if err != nil {
 		logger.Error(ctx, err)
@@ -74,6 +91,7 @@ func (s *sSand) VideoCreate(ctx context.Context, request *ghttp.Request, path st
 		Header:   upstreamHeader(request),
 		Path:     func(string) string { return path },
 		Mask:     mask,
+		Pin:      pin,
 		NewId:    newTaskId,
 		After:    billingParams(path, requestData),
 		Send: func(ctx context.Context, modelAgentId string, submit func() error) error {

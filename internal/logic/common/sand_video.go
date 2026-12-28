@@ -139,3 +139,20 @@ func retrieveSandVideo(ctx context.Context, task *entity.TaskVideo) (job smodel.
 
 	return job, err
 }
+
+// NewSandAdapter 用任务或素材所在的渠道和密钥创建适配器
+func NewSandAdapter(ctx context.Context, provider, baseUrl, key string, header map[string]string, timeout time.Duration) *sand.Sand {
+	return sand.NewAdapter(ctx, &options.AdapterOptions{
+		Provider: provider,
+		Key:      key,
+		BaseUrl:  baseUrl,
+		Header:   header,
+		Timeout:  timeout,
+		ProxyUrl: config.Cfg.Http.ProxyUrl,
+	})
+}
+
+// MaskSandAsset 上游错误文案中的素材号换成网关素材号
+func MaskSandAsset(err error, upstreamId, assetId string) {
+	maskUpstreamError(err, upstreamId, assetId)
+}

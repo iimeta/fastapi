@@ -45,3 +45,33 @@ type ArkRetrieveReq struct {
 type ArkRetrieveRes struct {
 	g.Meta `mime:"application/json" example:"json"`
 }
+
+// AssetUpload接口请求参数
+type AssetUploadReq struct {
+	g.Meta `path:"/v1/assets" tags:"sand" method:"post" summary:"AssetUpload接口"`
+}
+
+// AssetUpload接口响应参数
+type AssetUploadRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}
+
+// AssetRetrieve接口请求参数
+type AssetRetrieveReq struct {
+	g.Meta `path:"/v1/assets/{asset_id}" tags:"sand" method:"get" summary:"AssetRetrieve接口"`
+}
+
+// AssetRetrieve接口响应参数
+type AssetRetrieveRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}
+
+// AssetDelete接口请求参数
+type AssetDeleteReq struct {
+	g.Meta `path:"/v1/assets/{asset_id}" tags:"sand" method:"delete" summary:"AssetDelete接口"`
+}
+
+// AssetDelete接口响应参数
+type AssetDeleteRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}
