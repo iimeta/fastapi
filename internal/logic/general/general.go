@@ -43,7 +43,9 @@ func (s *sGeneral) General(ctx context.Context, request *ghttp.Request, fallback
 		logger.Debugf(ctx, "sGeneral General time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	params, err := common.NewConverter(ctx, sconsts.PROVIDER_OPENAI).ConvChatCompletionsRequest(ctx, request.GetBody())
+	body := common.ChatUpstreamBody(request.GetBody())
+
+	params, err := common.NewConverter(ctx, sconsts.PROVIDER_OPENAI).ConvChatCompletionsRequest(ctx, body)
 	if err != nil {
 		logger.Errorf(ctx, "sGeneral General ConvChatCompletionsRequest error: %v", err)
 		return response, err
@@ -102,7 +104,7 @@ func (s *sGeneral) General(ctx context.Context, request *ghttp.Request, fallback
 		}
 	}
 
-	response, err = common.NewAdapter(ctx, mak, false).ChatCompletions(ctx, request.GetBody())
+	response, err = common.NewAdapter(ctx, mak, false).ChatCompletions(ctx, body)
 	if err != nil {
 		logger.Error(ctx, err)
 
@@ -189,7 +191,9 @@ func (s *sGeneral) GeneralStream(ctx context.Context, request *ghttp.Request, fa
 		logger.Debugf(ctx, "sGeneral GeneralStream time: %d", gtime.TimestampMilli()-now)
 	}()
 
-	params, err := common.NewConverter(ctx, sconsts.PROVIDER_OPENAI).ConvChatCompletionsRequest(ctx, request.GetBody())
+	body := common.ChatUpstreamBody(request.GetBody())
+
+	params, err := common.NewConverter(ctx, sconsts.PROVIDER_OPENAI).ConvChatCompletionsRequest(ctx, body)
 	if err != nil {
 		logger.Errorf(ctx, "sGeneral GeneralStream ConvChatCompletionsRequest error: %v", err)
 		return err
@@ -256,7 +260,7 @@ func (s *sGeneral) GeneralStream(ctx context.Context, request *ghttp.Request, fa
 		}
 	}
 
-	response, err := common.NewAdapter(ctx, mak, true).ChatCompletionsStream(ctx, request.GetBody())
+	response, err := common.NewAdapter(ctx, mak, true).ChatCompletionsStream(ctx, body)
 	if err != nil {
 		logger.Error(ctx, err)
 
@@ -431,6 +435,7 @@ func (s *sGeneral) GeneralStream(ctx context.Context, request *ghttp.Request, fa
 				if response.Usage.CacheReadInputTokens != 0 {
 					usage.CacheReadInputTokens = response.Usage.CacheReadInputTokens
 				}
+				common.MergeCacheWrite(mak, usage, response.Usage)
 			}
 		}
 

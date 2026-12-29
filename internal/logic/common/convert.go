@@ -30,6 +30,7 @@ func ConvQuota(quota int, n ...int) float64 {
 	return util.Round(float64(quota)/consts.QUOTA_DEFAULT_UNIT, n[0])
 }
 
+// 结果只用于选模型、记日志和计费, 提交上游的仍是 Responses 格式, 所以缓存选项要保留 12h
 func ConvResponsesToChatCompletionsRequest(request *ghttp.Request, isChatCompletions bool) smodel.ChatCompletionRequest {
 
 	now := gtime.TimestampMilli()
@@ -65,6 +66,7 @@ func ConvResponsesToChatCompletionsRequest(request *ghttp.Request, isChatComplet
 		Store:               responsesReq.Store,
 		Metadata:            responsesReq.Metadata,
 		ServiceTier:         responsesReq.ServiceTier,
+		PromptCacheOptions:  responsesReq.PromptCacheOptions,
 	}
 
 	if responsesReq.Input != nil {
@@ -157,9 +159,10 @@ func ConvResponsesToChatCompletionsResponse(ctx context.Context, res smodel.Open
 			CompletionTokens: responsesRes.Usage.OutputTokens,
 			TotalTokens:      responsesRes.Usage.TotalTokens,
 			PromptTokensDetails: smodel.PromptTokensDetails{
-				TextTokens:       responsesRes.Usage.InputTokensDetails.TextTokens,
-				CachedTokens:     responsesRes.Usage.InputTokensDetails.CachedTokens,
-				CacheWriteTokens: responsesRes.Usage.InputTokensDetails.CacheWriteTokens,
+				TextTokens:              responsesRes.Usage.InputTokensDetails.TextTokens,
+				CachedTokens:            responsesRes.Usage.InputTokensDetails.CachedTokens,
+				CacheWriteTokens:        responsesRes.Usage.InputTokensDetails.CacheWriteTokens,
+				CacheWriteTokensDetails: responsesRes.Usage.InputTokensDetails.CacheWriteTokensDetails,
 			},
 			CompletionTokensDetails: smodel.CompletionTokensDetails{
 				ReasoningTokens: responsesRes.Usage.OutputTokensDetails.ReasoningTokens,
@@ -229,9 +232,10 @@ func ConvResponsesStreamToChatCompletionsResponse(ctx context.Context, res smode
 			CompletionTokens: responsesStreamRes.Response.Usage.OutputTokens,
 			TotalTokens:      responsesStreamRes.Response.Usage.TotalTokens,
 			PromptTokensDetails: smodel.PromptTokensDetails{
-				TextTokens:       responsesStreamRes.Response.Usage.InputTokensDetails.TextTokens,
-				CachedTokens:     responsesStreamRes.Response.Usage.InputTokensDetails.CachedTokens,
-				CacheWriteTokens: responsesStreamRes.Response.Usage.InputTokensDetails.CacheWriteTokens,
+				TextTokens:              responsesStreamRes.Response.Usage.InputTokensDetails.TextTokens,
+				CachedTokens:            responsesStreamRes.Response.Usage.InputTokensDetails.CachedTokens,
+				CacheWriteTokens:        responsesStreamRes.Response.Usage.InputTokensDetails.CacheWriteTokens,
+				CacheWriteTokensDetails: responsesStreamRes.Response.Usage.InputTokensDetails.CacheWriteTokensDetails,
 			},
 			CompletionTokensDetails: smodel.CompletionTokensDetails{
 				ReasoningTokens: responsesStreamRes.Response.Usage.OutputTokensDetails.ReasoningTokens,
@@ -253,18 +257,19 @@ func ConvChatCompletionsToResponsesRequest(ctx context.Context, body []byte) smo
 	}
 
 	responsesReq := smodel.OpenAIResponsesReq{
-		Model:             chatCompletionRequest.Model,
-		Stream:            chatCompletionRequest.Stream,
-		MaxOutputTokens:   chatCompletionRequest.MaxTokens,
-		Metadata:          chatCompletionRequest.Metadata,
-		ParallelToolCalls: chatCompletionRequest.ParallelToolCalls != nil,
-		Store:             chatCompletionRequest.Store,
-		Temperature:       chatCompletionRequest.Temperature,
-		Tools:             chatCompletionRequest.Tools,
-		ToolChoice:        chatCompletionRequest.ToolChoice,
-		TopP:              chatCompletionRequest.TopP,
-		User:              chatCompletionRequest.User,
-		ServiceTier:       chatCompletionRequest.ServiceTier,
+		Model:              chatCompletionRequest.Model,
+		Stream:             chatCompletionRequest.Stream,
+		MaxOutputTokens:    chatCompletionRequest.MaxTokens,
+		Metadata:           chatCompletionRequest.Metadata,
+		ParallelToolCalls:  chatCompletionRequest.ParallelToolCalls != nil,
+		Store:              chatCompletionRequest.Store,
+		Temperature:        chatCompletionRequest.Temperature,
+		Tools:              chatCompletionRequest.Tools,
+		ToolChoice:         chatCompletionRequest.ToolChoice,
+		TopP:               chatCompletionRequest.TopP,
+		User:               chatCompletionRequest.User,
+		ServiceTier:        chatCompletionRequest.ServiceTier,
+		PromptCacheOptions: chatCompletionRequest.PromptCacheOptions,
 	}
 
 	input := make([]smodel.OpenAIResponsesInput, 0)
@@ -279,13 +284,15 @@ func ConvChatCompletionsToResponsesRequest(ctx context.Context, body []byte) smo
 
 					if content["type"] == "text" {
 						responsesContent = append(responsesContent, smodel.OpenAIResponsesContent{
-							Type: "input_text",
-							Text: gconv.String(content["text"]),
+							Type:                  "input_text",
+							Text:                  gconv.String(content["text"]),
+							PromptCacheBreakpoint: content["prompt_cache_breakpoint"],
 						})
 					} else if content["type"] == "image_url" {
 
 						imageContent := smodel.OpenAIResponsesContent{
-							Type: "input_image",
+							Type:                  "input_image",
+							PromptCacheBreakpoint: content["prompt_cache_breakpoint"],
 						}
 
 						if imageUrl, ok := content["image_url"].(map[string]any); ok {

@@ -39,16 +39,21 @@ func Billing(ctx context.Context, mak *MAK, billingData *common.BillingData, bil
 
 	billImageGeneration, billOnce := onceBillingFlags(billingItems, spend.GroupBillingMethods, spend.AppKeyBillingMethods)
 
+	isCacheTTL := hasCacheTTLPricing(mak.ReqModel.Pricing, billingItems)
+	if isCacheTTL {
+		normalizeCacheWrite(billingData.Usage)
+	}
+
 	for _, billingItem := range billingItems {
 		switch billingItem {
 		case "text":
-			text(ctx, mak, billingData, &spend)
+			text(ctx, mak, billingData, &spend, isCacheTTL)
 		case "text_cache":
-			textCache(ctx, mak, billingData, &spend)
+			textCache(ctx, mak, billingData, &spend, isCacheTTL)
 		case "tiered_text":
-			tieredText(ctx, mak, billingData, &spend)
+			tieredText(ctx, mak, billingData, &spend, isCacheTTL)
 		case "tiered_text_cache":
-			tieredTextCache(ctx, mak, billingData, &spend)
+			tieredTextCache(ctx, mak, billingData, &spend, isCacheTTL)
 		case "image":
 			image(ctx, mak, billingData, &spend)
 		case "image_generation":
@@ -164,7 +169,7 @@ func Billing(ctx context.Context, mak *MAK, billingData *common.BillingData, bil
 }
 
 // 文本
-func text(ctx context.Context, mak *MAK, billingData *common.BillingData, spend *common.Spend) {
+func text(ctx context.Context, mak *MAK, billingData *common.BillingData, spend *common.Spend, isCacheTTL bool) {
 
 	model := mak.ReqModel.Model
 	if !tiktoken.IsEncodingForModel(model) {
@@ -354,7 +359,7 @@ func text(ctx context.Context, mak *MAK, billingData *common.BillingData, spend 
 		}
 	}
 
-	if spend.Text.InputTokens = billingData.Usage.PromptTokens - billingData.Usage.PromptTokensDetails.CachedTokens - billingData.Usage.PromptTokensDetails.CacheWriteTokens; spend.Text.InputTokens <= 0 {
+	if spend.Text.InputTokens = billingData.Usage.PromptTokens - billingData.Usage.PromptTokensDetails.CachedTokens - billingData.Usage.PromptTokensDetails.CacheWriteTokens; spend.Text.InputTokens < 0 || spend.Text.InputTokens == 0 && !isCacheTTL {
 		spend.Text.InputTokens = billingData.Usage.PromptTokens
 	}
 	if spend.Text.OutputTokens = billingData.Usage.CompletionTokens - billingData.Usage.OutputTokensDetails.ReasoningTokens; spend.Text.OutputTokens <= 0 || spend.Text.Pricing.ReasoningRatio <= 0 {
@@ -365,7 +370,7 @@ func text(ctx context.Context, mak *MAK, billingData *common.BillingData, spend 
 }
 
 // 文本缓存
-func textCache(ctx context.Context, mak *MAK, billingData *common.BillingData, spend *common.Spend) {
+func textCache(ctx context.Context, mak *MAK, billingData *common.BillingData, spend *common.Spend, isCacheTTL bool) {
 
 	if spend.TextCache == nil {
 		spend.TextCache = new(common.CacheSpend)
@@ -406,6 +411,9 @@ func textCache(ctx context.Context, mak *MAK, billingData *common.BillingData, s
 	if billingData.Usage.CacheCreation1HInputTokens > 0 {
 		spend.TextCache.Write1HTokens += billingData.Usage.CacheCreation1HInputTokens
 	}
+
+	// OpenAI 30分钟/12小时缓存写入
+	splitCacheWrite(billingData, spend.TextCache, isCacheTTL)
 
 	serviceTier := "all"
 	if billingData.ServiceTier != "" {
@@ -461,17 +469,11 @@ func textCache(ctx context.Context, mak *MAK, billingData *common.BillingData, s
 		}
 	}
 
-	if spend.TextCache.Pricing.Write5MRatio > 0 || spend.TextCache.Pricing.Write1HRatio > 0 {
-		spend.TextCache.SpendTokens = int(math.Ceil(float64(spend.TextCache.ReadTokens)*spend.TextCache.Pricing.ReadRatio)) +
-			int(math.Ceil(float64(spend.TextCache.Write5MTokens)*spend.TextCache.Pricing.Write5MRatio)) +
-			int(math.Ceil(float64(spend.TextCache.Write1HTokens)*spend.TextCache.Pricing.Write1HRatio))
-	} else {
-		spend.TextCache.SpendTokens = int(math.Ceil(float64(spend.TextCache.ReadTokens)*spend.TextCache.Pricing.ReadRatio)) + int(math.Ceil(float64(spend.TextCache.WriteTokens)*spend.TextCache.Pricing.WriteRatio))
-	}
+	spend.TextCache.SpendTokens = cacheSpendTokens(spend.TextCache)
 }
 
 // 阶梯文本
-func tieredText(ctx context.Context, mak *MAK, billingData *common.BillingData, spend *common.Spend) {
+func tieredText(ctx context.Context, mak *MAK, billingData *common.BillingData, spend *common.Spend, isCacheTTL bool) {
 
 	model := mak.ReqModel.Model
 	if !tiktoken.IsEncodingForModel(model) {
@@ -580,7 +582,7 @@ func tieredText(ctx context.Context, mak *MAK, billingData *common.BillingData, 
 
 			if serviceTier == configTier {
 				spend.TieredText.Pricing = tieredText
-				if spend.TieredText.InputTokens = billingData.Usage.PromptTokens - billingData.Usage.PromptTokensDetails.CachedTokens - billingData.Usage.PromptTokensDetails.CacheWriteTokens; spend.TieredText.InputTokens <= 0 {
+				if spend.TieredText.InputTokens = billingData.Usage.PromptTokens - billingData.Usage.PromptTokensDetails.CachedTokens - billingData.Usage.PromptTokensDetails.CacheWriteTokens; spend.TieredText.InputTokens < 0 || spend.TieredText.InputTokens == 0 && !isCacheTTL {
 					spend.TieredText.InputTokens = billingData.Usage.PromptTokens
 				}
 				if spend.TieredText.OutputTokens = billingData.Usage.CompletionTokens - billingData.Usage.OutputTokensDetails.ReasoningTokens; spend.TieredText.OutputTokens <= 0 || spend.TieredText.Pricing.ReasoningRatio <= 0 {
@@ -604,7 +606,7 @@ func tieredText(ctx context.Context, mak *MAK, billingData *common.BillingData, 
 				spend.TieredText.Pricing = tieredText
 			}
 
-			if spend.TieredText.InputTokens = billingData.Usage.PromptTokens - billingData.Usage.PromptTokensDetails.CachedTokens - billingData.Usage.PromptTokensDetails.CacheWriteTokens; spend.TieredText.InputTokens <= 0 {
+			if spend.TieredText.InputTokens = billingData.Usage.PromptTokens - billingData.Usage.PromptTokensDetails.CachedTokens - billingData.Usage.PromptTokensDetails.CacheWriteTokens; spend.TieredText.InputTokens < 0 || spend.TieredText.InputTokens == 0 && !isCacheTTL {
 				spend.TieredText.InputTokens = billingData.Usage.PromptTokens
 			}
 			if spend.TieredText.OutputTokens = billingData.Usage.CompletionTokens - billingData.Usage.OutputTokensDetails.ReasoningTokens; spend.TieredText.OutputTokens <= 0 || spend.TieredText.Pricing.ReasoningRatio <= 0 {
@@ -618,7 +620,7 @@ func tieredText(ctx context.Context, mak *MAK, billingData *common.BillingData, 
 }
 
 // 阶梯文本缓存
-func tieredTextCache(ctx context.Context, mak *MAK, billingData *common.BillingData, spend *common.Spend) {
+func tieredTextCache(ctx context.Context, mak *MAK, billingData *common.BillingData, spend *common.Spend, isCacheTTL bool) {
 
 	if spend.TieredTextCache == nil {
 		spend.TieredTextCache = new(common.CacheSpend)
@@ -659,6 +661,9 @@ func tieredTextCache(ctx context.Context, mak *MAK, billingData *common.BillingD
 	if billingData.Usage.CacheCreation1HInputTokens > 0 {
 		spend.TieredTextCache.Write1HTokens += billingData.Usage.CacheCreation1HInputTokens
 	}
+
+	// OpenAI 30分钟/12小时缓存写入
+	splitCacheWrite(billingData, spend.TieredTextCache, isCacheTTL)
 
 	serviceTier := "all"
 	if billingData.ServiceTier != "" {
@@ -713,13 +718,7 @@ func tieredTextCache(ctx context.Context, mak *MAK, billingData *common.BillingD
 
 			if serviceTier == configTier {
 				spend.TieredTextCache.Pricing = tieredTextCache
-				if spend.TieredTextCache.Pricing.Write5MRatio > 0 || spend.TieredTextCache.Pricing.Write1HRatio > 0 {
-					spend.TieredTextCache.SpendTokens = int(math.Ceil(float64(spend.TieredTextCache.ReadTokens)*spend.TieredTextCache.Pricing.ReadRatio)) +
-						int(math.Ceil(float64(spend.TieredTextCache.Write5MTokens)*spend.TieredTextCache.Pricing.Write5MRatio)) +
-						int(math.Ceil(float64(spend.TieredTextCache.Write1HTokens)*spend.TieredTextCache.Pricing.Write1HRatio))
-				} else {
-					spend.TieredTextCache.SpendTokens = int(math.Ceil(float64(spend.TieredTextCache.ReadTokens)*spend.TieredTextCache.Pricing.ReadRatio)) + int(math.Ceil(float64(spend.TieredTextCache.WriteTokens)*spend.TieredTextCache.Pricing.WriteRatio))
-				}
+				spend.TieredTextCache.SpendTokens = cacheSpendTokens(spend.TieredTextCache)
 				return
 			}
 
@@ -736,13 +735,7 @@ func tieredTextCache(ctx context.Context, mak *MAK, billingData *common.BillingD
 				spend.TieredTextCache.Pricing = tieredTextCache
 			}
 
-			if spend.TieredTextCache.Pricing.Write5MRatio > 0 || spend.TieredTextCache.Pricing.Write1HRatio > 0 {
-				spend.TieredTextCache.SpendTokens = int(math.Ceil(float64(spend.TieredTextCache.ReadTokens)*spend.TieredTextCache.Pricing.ReadRatio)) +
-					int(math.Ceil(float64(spend.TieredTextCache.Write5MTokens)*spend.TieredTextCache.Pricing.Write5MRatio)) +
-					int(math.Ceil(float64(spend.TieredTextCache.Write1HTokens)*spend.TieredTextCache.Pricing.Write1HRatio))
-			} else {
-				spend.TieredTextCache.SpendTokens = int(math.Ceil(float64(spend.TieredTextCache.ReadTokens)*spend.TieredTextCache.Pricing.ReadRatio)) + int(math.Ceil(float64(spend.TieredTextCache.WriteTokens)*spend.TieredTextCache.Pricing.WriteRatio))
-			}
+			spend.TieredTextCache.SpendTokens = cacheSpendTokens(spend.TieredTextCache)
 			return
 		}
 	}
