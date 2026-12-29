@@ -15,6 +15,7 @@ import (
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
+	ssand "github.com/iimeta/fastapi-sdk/v2/sand"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/controller/anthropic"
@@ -30,9 +31,11 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/controller/google"
 	"github.com/iimeta/fastapi/v2/internal/controller/health"
 	"github.com/iimeta/fastapi/v2/internal/controller/image"
+	"github.com/iimeta/fastapi/v2/internal/controller/kling"
 	"github.com/iimeta/fastapi/v2/internal/controller/minimax"
 	"github.com/iimeta/fastapi/v2/internal/controller/moderation"
 	"github.com/iimeta/fastapi/v2/internal/controller/openai"
+	"github.com/iimeta/fastapi/v2/internal/controller/sand"
 	"github.com/iimeta/fastapi/v2/internal/controller/video"
 	"github.com/iimeta/fastapi/v2/internal/controller/volcengine"
 	"github.com/iimeta/fastapi/v2/internal/controller/xai"
@@ -191,6 +194,32 @@ var (
 				)
 			})
 
+			s.Group("/kling", func(v1 *ghttp.RouterGroup) {
+				v1.Middleware(middlewareHandlerResponse)
+				v1.Middleware(middleware)
+				v1.Bind(
+					kling.NewV1(),
+				)
+				// 没有支持的官方路径明确返回不支持, 不能落到其他路由
+				v1.ALL("/*", func(r *ghttp.Request) {
+					common.WriteVideoNativeError(r, errors.ERR_NOT_FOUND)
+				})
+			})
+
+			s.Group("/", func(g *ghttp.RouterGroup) {
+				g.Middleware(middlewareHandlerResponse)
+				g.Middleware(middleware)
+				g.Map(sand.Routes())
+				// 官方对路径存在但方法不对的请求返回 405
+				for path, allow := range common.SandRoutes {
+					for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+						if !strings.Contains(allow, method) {
+							g.Map(map[string]any{method + ":" + path: common.SandMethodNotAllowed(allow)})
+						}
+					}
+				}
+			})
+
 			s.Group("/{provider}/v1", func(v1 *ghttp.RouterGroup) {
 
 				v1.Middleware(middlewareHandlerResponse)
@@ -269,6 +298,11 @@ func writeError(r *ghttp.Request, e error) {
 
 	if common.IsElevenLabsNative(r) {
 		common.WriteElevenLabsError(r, e)
+		return
+	}
+
+	// 视频官方路径按各家官方格式
+	if common.WriteVideoNativeError(r, e) {
 		return
 	}
 
@@ -362,7 +396,9 @@ func middleware(r *ghttp.Request) {
 	}
 
 	if config.Cfg.Debug.Open {
-		if gstr.HasPrefix(r.GetHeader("Content-Type"), "application/json") {
+		if common.IsVideoLogQuiet(r.URL.Path) {
+			logger.Debugf(r.GetCtx(), "middleware url: %s, Content-Type: %s, Content-Length: %d", r.URL.Path, r.GetHeader("Content-Type"), r.ContentLength)
+		} else if gstr.HasPrefix(r.GetHeader("Content-Type"), "application/json") {
 			logger.Debugf(r.GetCtx(), "middleware url: %s, request body: %s", r.GetUrl(), r.GetBodyString())
 		} else {
 			logger.Debugf(r.GetCtx(), "middleware url: %s, Content-Type: %s, form data: %+v", r.GetUrl(), r.GetHeader("Content-Type"), parseMultipartFormData(r))
@@ -388,7 +424,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 
 	// There's custom buffer content, it then exits current handler.
 	if r.Response.BufferLength() > 0 {
-		if config.Cfg.Debug.Open {
+		if config.Cfg.Debug.Open && !common.IsVideoLogQuiet(r.URL.Path) {
 			if gstr.HasPrefix(r.Response.Header().Get("Content-Type"), "application/json") {
 				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", r.GetUrl(), r.Response.BufferString())
 			}
@@ -458,6 +494,10 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 			return
 		}
 
+		if common.WriteVideoNativeError(r, err) {
+			return
+		}
+
 		err := errors.Error(r.GetCtx(), err)
 
 		if config.Cfg.Debug.Open {
@@ -478,7 +518,7 @@ func middlewareHandlerResponse(r *ghttp.Request) {
 				Data:    res,
 			}
 
-			if config.Cfg.Debug.Open {
+			if config.Cfg.Debug.Open && !common.IsVideoLogQuiet(r.URL.Path) {
 				logger.Debugf(r.GetCtx(), "middlewareHandlerResponse url: %s, response: %s", r.GetUrl(), gjson.MustEncodeString(content))
 			}
 
@@ -539,7 +579,8 @@ func sanitizeLogString(s string) string {
 }
 
 func calcReceiveTime(r *ghttp.Request) {
-	if gstr.Contains(r.Header.Get("Content-Type"), "multipart/") {
+	// Sand.ai 素材上传需要原样转发表单, 不能先解析
+	if gstr.Contains(r.Header.Get("Content-Type"), "multipart/") && r.URL.Path != ssand.ASSET_PATH {
 		r.GetMultipartForm()
 	} else {
 		_ = r.GetBody()

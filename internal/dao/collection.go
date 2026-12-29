@@ -14,6 +14,7 @@ const (
 	TASK_VIDEO  = "task_video"
 	TASK_FILE   = "task_file"
 	TASK_BATCH  = "task_batch"
+	SAND_ASSET  = "sand_asset"
 	LOG_TEXT    = "log_text"
 	LOG_IMAGE   = "log_image"
 	LOG_AUDIO   = "log_audio"

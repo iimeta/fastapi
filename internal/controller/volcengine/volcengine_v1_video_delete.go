@@ -2,7 +2,6 @@ package volcengine
 
 import (
 	"context"
-	"net/http"
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
@@ -23,7 +22,7 @@ func (c *ControllerV1) VideoDelete(ctx context.Context, req *v1.VideoDeleteReq) 
 		return nil, err
 	}
 
-	g.RequestFromCtx(ctx).Response.WriteStatus(http.StatusOK)
+	g.RequestFromCtx(ctx).Response.WriteJson(map[string]any{})
 
 	return
 }
