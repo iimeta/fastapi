@@ -211,6 +211,7 @@ type Spend struct {
 	GroupTimeRule        *TimeRule             `bson:"group_time_rule,omitempty"         json:"group_time_rule,omitempty"`         // 分组时段规则
 	GroupBillingMethods  []int                 `bson:"group_billing_methods,omitempty"   json:"group_billing_methods,omitempty"`   // 分组计费方式[1:按Tokens, 2:按次]
 	AppKeyBillingMethods []int                 `bson:"app_key_billing_methods,omitempty" json:"app_key_billing_methods,omitempty"` // 密钥计费方式[1:按Tokens, 2:按次]
+	IsUsageEstimated     bool                  `bson:"is_usage_estimated,omitempty"      json:"is_usage_estimated,omitempty"`      // 上游未返回有效用量, 按输入内容估算
 	TotalSpendTokens     int                   `bson:"total_spend_tokens,omitempty"      json:"total_spend_tokens,omitempty"`      // 总花费Token数
 }
 

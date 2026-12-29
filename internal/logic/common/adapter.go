@@ -263,6 +263,23 @@ func NewModerationClient(ctx context.Context, m *model.Model, key, baseUrl, path
 	return sdk.NewModerationClient(ctx, m.Model, key, baseUrl, path, config.Cfg.Base.ShortTimeout*time.Second, config.Cfg.Http.ProxyUrl, getReqPassthroughParams(passthrough), getPassthroughHeaders(ctx, passthrough))
 }
 
+func NewTypeSafeClient(ctx context.Context, mak *MAK, header map[string]string) *sdk.TypeSafeClient {
+
+	g.RequestFromCtx(ctx).SetCtxVar("passthrough", mak.Passthrough)
+
+	return sdk.NewTypeSafeClient(ctx, &options.AdapterOptions{
+		Provider:          sconsts.PROVIDER_TYPESAFE,
+		Model:             mak.RealModel.Model,
+		Key:               mak.RealKey,
+		BaseUrl:           mak.BaseUrl,
+		Path:              mak.Path,
+		Header:            header,
+		Timeout:           config.Cfg.Base.ShortTimeout * time.Second,
+		ProxyUrl:          config.Cfg.Http.ProxyUrl,
+		PassthroughHeader: getPassthroughHeaders(ctx, mak.Passthrough),
+	})
+}
+
 func NewConverter(ctx context.Context, provider string) sdk.Converter {
 	return sdk.NewConverter(ctx, &options.AdapterOptions{Provider: provider})
 }

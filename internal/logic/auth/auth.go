@@ -52,7 +52,7 @@ func (s *sAuth) VerifySecretKey(ctx context.Context, secretKey string) error {
 	}()
 
 	path := g.RequestFromCtx(ctx).URL.Path
-	modelsPath := "/v1/models"
+	isModelsPath := path == "/v1/models" || path == "/typesafe/v1/models"
 
 	key, err := service.AppKey().GetCache(ctx, secretKey)
 	if err != nil || key == nil {
@@ -85,7 +85,7 @@ func (s *sAuth) VerifySecretKey(ctx context.Context, secretKey string) error {
 	}
 
 	if key.IsLimitQuota {
-		if path != modelsPath && service.AppKey().GetCacheQuota(ctx, key.Key) <= 0 {
+		if !isModelsPath && service.AppKey().GetCacheQuota(ctx, key.Key) <= 0 {
 			err = errors.ERR_INSUFFICIENT_QUOTA
 			logger.Error(ctx, err)
 			return err
@@ -129,7 +129,7 @@ func (s *sAuth) VerifySecretKey(ctx context.Context, secretKey string) error {
 		return err
 	}
 
-	if path != modelsPath && service.User().GetCacheQuota(ctx, user.UserId) <= 0 {
+	if !isModelsPath && service.User().GetCacheQuota(ctx, user.UserId) <= 0 {
 		err = errors.ERR_INSUFFICIENT_QUOTA
 		logger.Error(ctx, err)
 		return err
@@ -216,7 +216,7 @@ func (s *sAuth) VerifySecretKey(ctx context.Context, secretKey string) error {
 	}
 
 	if app.IsLimitQuota {
-		if path != modelsPath && service.App().GetCacheQuota(ctx, app.AppId) <= 0 {
+		if !isModelsPath && service.App().GetCacheQuota(ctx, app.AppId) <= 0 {
 			err = errors.ERR_INSUFFICIENT_QUOTA
 			logger.Error(ctx, err)
 			return err

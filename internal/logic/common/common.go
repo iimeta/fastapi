@@ -14,6 +14,7 @@ import (
 	"github.com/gogf/gf/v2/text/gregex"
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
+	"github.com/iimeta/fastapi-sdk/v2"
 	"github.com/iimeta/fastapi-sdk/v2/elevenlabs"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi/v2/internal/config"
@@ -95,6 +96,12 @@ func IsAborted(err error) bool {
 		return true
 	}
 
+	// 上游已返回错误响应, 不属于中止, 且错误体可能回显用户输入, 不能按文字判断
+	var typeSafeErr *sdk.TypeSafeError
+	if errors.As(err, &typeSafeErr) {
+		return false
+	}
+
 	// 上游请求错误(*url.Error), 如 broken pipe/connection reset 等是上游连接问题, 不属于客户端中止
 	var urlErr *url.Error
 	if errors.As(err, &urlErr) {
@@ -173,6 +180,10 @@ func hasUsage(usage *smodel.Usage) bool {
 }
 
 func IsNeedRetry(err error) (isRetry bool, isDisabled bool) {
+
+	if isTypeSafe, isRetry, isDisabled := typeSafeNeedRetry(err); isTypeSafe {
+		return isRetry, isDisabled
+	}
 
 	if IsAborted(err) {
 		return false, false

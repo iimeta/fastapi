@@ -36,6 +36,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/controller/moderation"
 	"github.com/iimeta/fastapi/v2/internal/controller/openai"
 	"github.com/iimeta/fastapi/v2/internal/controller/sand"
+	"github.com/iimeta/fastapi/v2/internal/controller/typesafe"
 	"github.com/iimeta/fastapi/v2/internal/controller/video"
 	"github.com/iimeta/fastapi/v2/internal/controller/volcengine"
 	"github.com/iimeta/fastapi/v2/internal/controller/xai"
@@ -220,6 +221,14 @@ var (
 				}
 			})
 
+			// 请求体可能是压缩的, 由控制器自行读取和解析
+			s.Group("/typesafe/v1", func(v1 *ghttp.RouterGroup) {
+				v1.Middleware(middlewareHandlerResponse)
+				v1.Middleware(middleware)
+				v1.POST("/systemone", typesafe.NewV1().SystemOne)
+				v1.GET("/models", typesafe.NewV1().Models)
+			})
+
 			s.Group("/{provider}/v1", func(v1 *ghttp.RouterGroup) {
 
 				v1.Middleware(middlewareHandlerResponse)
@@ -398,6 +407,9 @@ func middleware(r *ghttp.Request) {
 	if config.Cfg.Debug.Open {
 		if common.IsVideoLogQuiet(r.URL.Path) {
 			logger.Debugf(r.GetCtx(), "middleware url: %s, Content-Type: %s, Content-Length: %d", r.URL.Path, r.GetHeader("Content-Type"), r.ContentLength)
+		} else if r.URL.Path == consts.ENDPOINT_TYPESAFE_SYSTEMONE {
+			// 请求体可能是压缩内容或包含图片 base64, 不写入日志
+			logger.Debugf(r.GetCtx(), "middleware url: %s, Content-Encoding: %s, len(body): %d", r.URL.Path, r.GetHeader("Content-Encoding"), len(r.GetBody()))
 		} else if gstr.HasPrefix(r.GetHeader("Content-Type"), "application/json") {
 			logger.Debugf(r.GetCtx(), "middleware url: %s, request body: %s", r.GetUrl(), r.GetBodyString())
 		} else {

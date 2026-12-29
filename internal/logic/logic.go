@@ -38,6 +38,7 @@ import (
 	_ "github.com/iimeta/fastapi/v2/internal/logic/session"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/session_keep"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/sys_config"
+	_ "github.com/iimeta/fastapi/v2/internal/logic/typesafe"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/user"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/video"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/volcengine"

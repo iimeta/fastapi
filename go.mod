@@ -10,6 +10,7 @@ require (
 	github.com/gogf/gf/v2 v2.10.7
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4
 	github.com/iimeta/fastapi-sdk/v2 v2.5.0
+	github.com/klauspost/compress v1.20.3
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/tjfoc/gmsm v1.4.1
 	go.mongodb.org/mongo-driver/v2 v2.11.0
@@ -29,7 +30,6 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/grokify/html-strip-tags-go v0.1.0 // indirect
 	github.com/iimeta/tiktoken-go v0.0.0-20240913023457-97a6b8dfb0c7 // indirect
-	github.com/klauspost/compress v1.20.3 // indirect
 	github.com/magiconair/properties v1.8.10 // indirect
 	github.com/mattn/go-colorable v0.1.14 // indirect
 	github.com/mattn/go-isatty v0.0.20 // indirect
