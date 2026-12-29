@@ -50,14 +50,16 @@ type TextPricing struct {
 }
 
 type CachePricing struct {
-	ServiceTier  string  `bson:"service_tier,omitempty"   json:"service_tier,omitempty"`   // 服务层[all:全部, default:默认, priority:优先, flex:弹性, fast:快速]
-	ReadRatio    float64 `bson:"read_ratio,omitempty"     json:"read_ratio,omitempty"`     // 读取/命中倍率
-	WriteRatio   float64 `bson:"write_ratio,omitempty"    json:"write_ratio,omitempty"`    // 写入倍率
-	Write5MRatio float64 `bson:"write_5m_ratio,omitempty" json:"write_5m_ratio,omitempty"` // 5分钟缓存写入倍率
-	Write1HRatio float64 `bson:"write_1h_ratio,omitempty" json:"write_1h_ratio,omitempty"` // 1小时缓存写入倍率
-	Mode         string  `bson:"mode,omitempty"           json:"mode,omitempty"`           // 模式[all:全部, thinking:思考, non_thinking:非思考]
-	Gt           int     `bson:"gt,omitempty"             json:"gt,omitempty"`             // 大于, 单位: k
-	Lte          int     `bson:"lte,omitempty"            json:"lte,omitempty"`            // 小于等于, 单位: k
+	ServiceTier   string  `bson:"service_tier,omitempty"   json:"service_tier,omitempty"`     // 服务层[all:全部, default:默认, priority:优先, flex:弹性, fast:快速]
+	ReadRatio     float64 `bson:"read_ratio,omitempty"     json:"read_ratio,omitempty"`       // 读取/命中倍率
+	WriteRatio    float64 `bson:"write_ratio,omitempty"    json:"write_ratio,omitempty"`      // 写入倍率
+	Write5MRatio  float64 `bson:"write_5m_ratio,omitempty" json:"write_5m_ratio,omitempty"`   // 5分钟缓存写入倍率
+	Write1HRatio  float64 `bson:"write_1h_ratio,omitempty" json:"write_1h_ratio,omitempty"`   // 1小时缓存写入倍率
+	Write30MRatio float64 `bson:"write_30m_ratio,omitempty" json:"write_30m_ratio,omitempty"` // OpenAI 30分钟缓存写入倍率
+	Write12HRatio float64 `bson:"write_12h_ratio,omitempty" json:"write_12h_ratio,omitempty"` // OpenAI 12小时缓存写入倍率
+	Mode          string  `bson:"mode,omitempty"           json:"mode,omitempty"`             // 模式[all:全部, thinking:思考, non_thinking:非思考]
+	Gt            int     `bson:"gt,omitempty"             json:"gt,omitempty"`               // 大于, 单位: k
+	Lte           int     `bson:"lte,omitempty"            json:"lte,omitempty"`              // 小于等于, 单位: k
 }
 
 type ImagePricing struct {
@@ -94,8 +96,13 @@ type VisionPricing struct {
 }
 
 type AudioPricing struct {
-	InputRatio  float64 `bson:"input_ratio,omitempty"  json:"input_ratio,omitempty"`  // 输入倍率
-	OutputRatio float64 `bson:"output_ratio,omitempty" json:"output_ratio,omitempty"` // 输出倍率
+	InputRatio          float64              `bson:"input_ratio,omitempty"           json:"input_ratio,omitempty"`           // 输入倍率
+	OutputRatio         float64              `bson:"output_ratio,omitempty"          json:"output_ratio,omitempty"`          // 输出倍率
+	IsRequestCharacters bool                 `bson:"is_request_characters,omitempty" json:"is_request_characters,omitempty"` // 始终按请求文本的字符数计费, 不采用上游返回的字符费用
+	CharacterRate       float64              `bson:"character_rate,omitempty"        json:"character_rate,omitempty"`        // 每字符费用, 上游未返回字符费用时使用, 默认 1
+	MinCharacters       int                  `bson:"min_characters,omitempty"        json:"min_characters,omitempty"`        // 最低计费字符数
+	MinSeconds          float64              `bson:"min_seconds,omitempty"           json:"min_seconds,omitempty"`           // 最低计费时长, 单位: 秒
+	Addons              []*AudioAddonPricing `bson:"addons,omitempty"                json:"addons,omitempty"`                // 附加项
 }
 
 type VideoPricing struct {
@@ -110,6 +117,34 @@ type VideoGenerationPricing struct {
 	Resolution string  `bson:"resolution,omitempty" json:"resolution,omitempty"` // 分辨率
 	OnceRatio  float64 `bson:"once_ratio"           json:"once_ratio,omitempty"` // 一次倍率
 	IsDefault  bool    `bson:"is_default,omitempty" json:"is_default,omitempty"` // 是否默认选项
+
+	// 以下为可选的细分条件, 为空表示不限; 多个档位同时满足时取条件最多的, 相同则取靠前的
+	VideoInput   string `bson:"video_input,omitempty"   json:"video_input,omitempty"`   // 是否含输入视频[no_video_input:不含视频, has_video_input:包含视频], 用于按分辨率定价时区分
+	DynamicRange string `bson:"dynamic_range,omitempty" json:"dynamic_range,omitempty"` // 动态范围[sdr, hdr]
+	Audio        string `bson:"audio,omitempty"         json:"audio,omitempty"`         // 有无声音[on:有声, off:无声]
+	ServedModel  string `bson:"served_model,omitempty"  json:"served_model,omitempty"`  // 上游实际服务型号
+
+	InputRatio     float64 `bson:"input_ratio,omitempty"      json:"input_ratio,omitempty"`      // 输入视频每秒的倍率, 0为输入视频不单独计费
+	IsExactSeconds bool    `bson:"is_exact_seconds,omitempty" json:"is_exact_seconds,omitempty"` // 按实际小数秒计费, 默认输出秒数向上取整
+
+	IsInputMinOutput bool `bson:"is_input_min_output,omitempty" json:"is_input_min_output,omitempty"` // 有输入视频时, 输入秒数不足输出秒数的按输出秒数计费
+}
+
+// VideoPricingQuery 匹配视频生成价格档位的条件, 零值表示未知
+type VideoPricingQuery struct {
+	Width        int    `bson:"width,omitempty"         json:"width,omitempty"`         // 宽度
+	Height       int    `bson:"height,omitempty"        json:"height,omitempty"`        // 高度
+	Resolution   string `bson:"resolution,omitempty"    json:"resolution,omitempty"`    // 分辨率
+	Mode         string `bson:"mode,omitempty"          json:"mode,omitempty"`          // 是否含输入视频[no_video_input:不含视频, has_video_input:包含视频]
+	DynamicRange string `bson:"dynamic_range,omitempty" json:"dynamic_range,omitempty"` // 动态范围
+	Audio        string `bson:"audio,omitempty"         json:"audio,omitempty"`         // 有无声音[on:有声, off:无声]
+	ServedModel  string `bson:"served_model,omitempty"  json:"served_model,omitempty"`  // 上游实际服务型号
+}
+
+// VideoPricingSnapshot 创建任务时的全部价格档位和匹配条件, 任务完成后按上游实际用量重新匹配
+type VideoPricingSnapshot struct {
+	Pricings []*VideoGenerationPricing `bson:"pricings,omitempty" json:"pricings,omitempty"` // 价格档位
+	Query    VideoPricingQuery         `bson:"query,omitempty"    json:"query,omitempty"`    // 创建时的匹配条件
 }
 
 type SearchPricing struct {
@@ -133,12 +168,15 @@ type BillingData struct {
 	ServiceTier            string
 	AudioInput             string
 	AudioMinute            float64
+	AudioUsage             *AudioUsage
 	EmbeddingRequest       smodel.EmbeddingRequest
 	ModerationRequest      smodel.ModerationRequest
 	Seconds                int
 	Size                   string
 	Resolution             string
 	VideoMode              string
+	DynamicRange           string // 视频动态范围[sdr, hdr]
+	VideoAudio             string // 视频有无声音[on, off]
 	Usage                  *smodel.Usage
 	IsAborted              bool
 	IsVolcEngine           bool
@@ -186,12 +224,14 @@ type TextSpend struct {
 }
 
 type CacheSpend struct {
-	Pricing       *CachePricing `bson:"pricing,omitempty"         json:"pricing,omitempty"`         // 定价
-	ReadTokens    int           `bson:"read_tokens,omitempty"     json:"read_tokens,omitempty"`     // 读取/命中Token数
-	WriteTokens   int           `bson:"write_tokens,omitempty"    json:"write_tokens,omitempty"`    // 写入Token数
-	Write5MTokens int           `bson:"write_5m_tokens,omitempty" json:"write_5m_tokens,omitempty"` // 5分钟缓存写入Token数
-	Write1HTokens int           `bson:"write_1h_tokens,omitempty" json:"write_1h_tokens,omitempty"` // 1小时缓存写入Token数
-	SpendTokens   int           `bson:"spend_tokens,omitempty"    json:"spend_tokens,omitempty"`    // 花费Token数
+	Pricing        *CachePricing `bson:"pricing,omitempty"         json:"pricing,omitempty"`           // 定价
+	ReadTokens     int           `bson:"read_tokens,omitempty"     json:"read_tokens,omitempty"`       // 读取/命中Token数
+	WriteTokens    int           `bson:"write_tokens,omitempty"    json:"write_tokens,omitempty"`      // 写入Token数
+	Write5MTokens  int           `bson:"write_5m_tokens,omitempty" json:"write_5m_tokens,omitempty"`   // 5分钟缓存写入Token数
+	Write1HTokens  int           `bson:"write_1h_tokens,omitempty" json:"write_1h_tokens,omitempty"`   // 1小时缓存写入Token数
+	Write30MTokens int           `bson:"write_30m_tokens,omitempty" json:"write_30m_tokens,omitempty"` // OpenAI 30分钟缓存写入Token数, 已包含在写入Token数里
+	Write12HTokens int           `bson:"write_12h_tokens,omitempty" json:"write_12h_tokens,omitempty"` // OpenAI 12小时缓存写入Token数, 已包含在写入Token数里
+	SpendTokens    int           `bson:"spend_tokens,omitempty"    json:"spend_tokens,omitempty"`      // 花费Token数
 }
 
 type ImageSpend struct {
@@ -222,6 +262,7 @@ type AudioSpend struct {
 	Pricing      *AudioPricing `bson:"pricing,omitempty"       json:"pricing,omitempty"`       // 定价
 	InputTokens  int           `bson:"input_tokens,omitempty"  json:"input_tokens,omitempty"`  // 输入Token数
 	OutputTokens int           `bson:"output_tokens,omitempty" json:"output_tokens,omitempty"` // 输出Token数
+	AddonTokens  int           `bson:"addon_tokens,omitempty"  json:"addon_tokens,omitempty"`  // 附加项花费Token数, 已包含在花费Token数中
 	SpendTokens  int           `bson:"spend_tokens,omitempty"  json:"spend_tokens,omitempty"`  // 花费Token数
 }
 
@@ -236,6 +277,13 @@ type VideoGenerationSpend struct {
 	Pricing     *VideoGenerationPricing `bson:"pricing,omitempty"      json:"pricing,omitempty"`      // 定价
 	Seconds     int                     `bson:"seconds,omitempty"      json:"seconds,omitempty"`      // 秒数
 	SpendTokens int                     `bson:"spend_tokens,omitempty" json:"spend_tokens,omitempty"` // 花费Token数
+
+	InputSeconds  float64           `bson:"input_seconds,omitempty"  json:"input_seconds,omitempty"`  // 计费的输入视频秒数
+	OutputSeconds float64           `bson:"output_seconds,omitempty" json:"output_seconds,omitempty"` // 计费的输出视频秒数
+	Query         VideoPricingQuery `bson:"-" json:"-"`                                               // 匹配价格档位的条件
+	IsUnpriced    bool              `bson:"-" json:"-"`                                               // 没有匹配的价格档位, 也没有默认档位
+
+	IsEstimated bool `bson:"is_estimated,omitempty"   json:"is_estimated,omitempty"` // 上游没有返回用量, 按估算值计费
 }
 
 type SearchSpend struct {

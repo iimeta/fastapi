@@ -2,6 +2,7 @@ package video
 
 import (
 	"context"
+	"net/http"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -21,6 +22,7 @@ import (
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi-sdk/v2/options"
+	sutil "github.com/iimeta/fastapi-sdk/v2/util"
 	v1 "github.com/iimeta/fastapi/v2/api/video/v1"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/consts"
@@ -78,6 +80,7 @@ func (s *sVideo) Create(ctx context.Context, params *v1.CreateReq, fallbackModel
 				afterHandler := &mcommon.AfterHandler{
 					Action:         consts.ACTION_CREATE,
 					IsAsync:        true,
+					VideoFormat:    consts.VIDEO_FORMAT_OPENAI,
 					VideoId:        videoId,
 					Prompt:         params.Prompt,
 					Seconds:        gconv.Int(params.Seconds),
@@ -106,6 +109,13 @@ func (s *sVideo) Create(ctx context.Context, params *v1.CreateReq, fallbackModel
 	}()
 
 	if err = mak.InitMAK(ctx); err != nil {
+		logger.Error(ctx, err)
+		return response, err
+	}
+
+	// 可灵只支持官方格式的 /kling 接口, 当场拒绝, 不能等到后台提交时才失败
+	if common.GetProviderCode(ctx, mak.Provider) == sconsts.PROVIDER_KLING {
+		err = errors.ERR_UNSUPPORTED_ENDPOINT
 		logger.Error(ctx, err)
 		return response, err
 	}
@@ -161,6 +171,7 @@ func (s *sVideo) Remix(ctx context.Context, params *v1.RemixReq, fallbackModelAg
 				afterHandler := &mcommon.AfterHandler{
 					Action:             consts.ACTION_REMIX,
 					IsAsync:            true,
+					VideoFormat:        consts.VIDEO_FORMAT_OPENAI,
 					VideoId:            videoId,
 					RemixedFromVideoId: params.VideoId,
 					RequestData:        requestData,
@@ -191,6 +202,13 @@ func (s *sVideo) Remix(ctx context.Context, params *v1.RemixReq, fallbackModelAg
 	mak.Model = origin.Model
 
 	if err = mak.InitMAK(ctx); err != nil {
+		logger.Error(ctx, err)
+		return response, err
+	}
+
+	// 可灵只支持官方格式的 /kling 接口, 当场拒绝, 不能等到后台提交时才失败
+	if common.GetProviderCode(ctx, mak.Provider) == sconsts.PROVIDER_KLING {
+		err = errors.ERR_UNSUPPORTED_ENDPOINT
 		logger.Error(ctx, err)
 		return response, err
 	}
@@ -271,6 +289,7 @@ func (s *sVideo) List(ctx context.Context, params *v1.ListReq) (response smodel.
 	filter := bson.M{
 		"creator":    service.Session().GetSecretKey(ctx),
 		"status":     bson.M{"$nin": []string{"deleted", "expired"}},
+		"$nor":       []bson.M{{"status": "completed", "expires_at": bson.M{"$gt": 0, "$lte": time.Now().Unix()}}},
 		"created_at": bson.M{"$gt": time.Now().Add(-24 * time.Hour).UnixMilli()},
 	}
 
@@ -318,12 +337,7 @@ func (s *sVideo) List(ctx context.Context, params *v1.ListReq) (response smodel.
 		return response, nil
 	}
 
-	mak.Model = results[0].Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return response, err
-	}
+	mak.InitTaskMAK(ctx, results[0])
 
 	response = smodel.VideoListResponse{
 		Object:  "list",
@@ -343,7 +357,7 @@ func (s *sVideo) List(ctx context.Context, params *v1.ListReq) (response smodel.
 			Id:        result.VideoId,
 			Object:    "video",
 			Model:     result.Model,
-			Status:    result.Status,
+			Status:    videoStatus(result),
 			Progress:  result.Progress,
 			CreatedAt: result.CreatedAt / 1000,
 			Size:      fmt.Sprintf("%dx%d", result.Width, result.Height),
@@ -422,9 +436,14 @@ func (s *sVideo) Retrieve(ctx context.Context, params *v1.RetrieveReq) (response
 		return response, err
 	}
 
-	mak.Model = taskVideo.Model
+	mak.InitTaskMAK(ctx, taskVideo)
 
-	if err = mak.InitMAK(ctx); err != nil {
+	// 该路径也是 xAI 官方的查询接口, 官方格式创建的任务按官方格式返回
+	if taskVideo.Format == consts.VIDEO_FORMAT_OFFICIAL && taskVideo.ProviderCode == sconsts.PROVIDER_X {
+		return common.XAIVideoResponse(ctx, taskVideo), nil
+	}
+
+	if err = common.RefreshSandVideo(ctx, taskVideo); err != nil {
 		logger.Error(ctx, err)
 		return response, err
 	}
@@ -443,7 +462,7 @@ func (s *sVideo) Retrieve(ctx context.Context, params *v1.RetrieveReq) (response
 		Id:        taskVideo.VideoId,
 		Object:    "video",
 		Model:     taskVideo.Model,
-		Status:    taskVideo.Status,
+		Status:    videoStatus(taskVideo),
 		Progress:  taskVideo.Progress,
 		CreatedAt: taskVideo.CreatedAt / 1000,
 		Size:      fmt.Sprintf("%dx%d", taskVideo.Width, taskVideo.Height),
@@ -519,12 +538,7 @@ func (s *sVideo) Delete(ctx context.Context, params *v1.DeleteReq) (response smo
 		return response, err
 	}
 
-	mak.Model = taskVideo.Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return response, err
-	}
+	mak.InitTaskMAK(ctx, taskVideo)
 
 	if err := dao.TaskVideo.UpdateById(ctx, taskVideo.Id, bson.M{"status": "deleted", "video_url": "", "file_name": "", "file_path": ""}); err != nil {
 		logger.Error(ctx, err)
@@ -613,23 +627,38 @@ func (s *sVideo) Content(ctx context.Context, params *v1.ContentReq) (response s
 		return response, err
 	}
 
-	if taskVideo.Status != "completed" {
+	if err = common.RefreshSandVideo(ctx, taskVideo); err != nil {
+		logger.Error(ctx, err)
+		return response, err
+	}
+
+	if videoStatus(taskVideo) != "completed" {
 		err = errors.NewError(404, "invalid_request_error", "Video is not ready yet, use GET /v1/videos/{video_id} to check status.", "invalid_request_error", nil)
 		return response, err
 	}
 
-	mak.Model = taskVideo.Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return response, err
-	}
+	mak.InitTaskMAK(ctx, taskVideo)
 
 	if config.Cfg.VideoTask.IsEnableStorage && taskVideo.FilePath != "" {
 		if bytes := gfile.GetBytes(taskVideo.FilePath); bytes != nil {
 			response = smodel.VideoContentResponse{Data: bytes}
 			return response, nil
 		}
+	}
+
+	// 链接刚刷新过, 直接下载, 不再占用上游的查询次数
+	if taskVideo.ProviderCode == sconsts.PROVIDER_SAND {
+
+		if taskVideo.VideoUrl == "" {
+			err = errors.NewError(404, "invalid_request_error", "Video with id '"+params.VideoId+"' is no longer available.", "invalid_request_error", nil)
+			return response, err
+		}
+
+		if response.Data, _, err = sutil.HttpQuiet(ctx, http.MethodGet, taskVideo.VideoUrl, nil, nil, config.Cfg.Base.ShortTimeout*time.Second, config.Cfg.Http.ProxyUrl, nil); err != nil {
+			logger.Error(ctx, err)
+		}
+
+		return response, err
 	}
 
 	logVideo, err := dao.LogVideo.FindOne(ctx, bson.M{"trace_id": taskVideo.TraceId, "status": 1})
@@ -654,6 +683,16 @@ func (s *sVideo) Content(ctx context.Context, params *v1.ContentReq) (response s
 	}
 
 	return response, nil
+}
+
+// 已完成的任务在转存文件过期后仍保存为 completed, OpenAI 格式接口对外保持原有的 expired
+func videoStatus(task *entity.TaskVideo) string {
+
+	if task.Status == "completed" && task.ExpiresAt > 0 && task.ExpiresAt <= time.Now().Unix() {
+		return "expired"
+	}
+
+	return task.Status
 }
 
 func pollContentVideoId(videoId, jobId string) string {
@@ -805,7 +844,7 @@ func xaiUsageFromTask(task *entity.TaskVideo) *smodel.XAIUsage {
 	}
 
 	usage := &smodel.XAIUsage{}
-	if err := json.Unmarshal(gjson.MustEncode(raw), usage); err != nil {
+	if err := json.Unmarshal(common.HideUpstreamCost(gjson.MustEncode(raw)), usage); err != nil {
 		return nil
 	}
 

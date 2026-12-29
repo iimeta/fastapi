@@ -188,16 +188,23 @@ var groupSwitchErrors = []error{
 	errors.ERR_MODEL_AGENT_HAS_BEEN_DISABLED,
 	errors.ERR_NO_AVAILABLE_MODEL_AGENT_KEY,
 	errors.ERR_ALL_MODEL_AGENT_KEY,
+	errors.ERR_PINNED_ACCOUNT_UNAVAILABLE,
 }
 
 // 是否需要切换到下一个分组
 //   - 客户端中止: 不切换
+//   - 异步任务提交结果不明: 不切换
 //   - 分组不可用、分组下无可用模型/代理/密钥: 切换
 //   - 网关自身的其他错误: 5xx 切换; 4xx(参数错误、用户/应用/密钥额度不足等, 换分组也没用) 不切换
 //   - 上游错误: 按系统配置的自动重试错误/不重试错误判断(与模型代理重试一致)
 func IsGroupSwitchError(err error) bool {
 
 	if err == nil || IsAborted(err) || errors.Is(err, errors.ERR_CLIENT_ABORTED) {
+		return false
+	}
+
+	// 上游可能已受理异步任务, 换分组会造成重复提交
+	if IsSubmitUnknown(err) {
 		return false
 	}
 

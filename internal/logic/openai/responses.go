@@ -470,6 +470,7 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 						if response.Usage.CacheReadInputTokens != 0 {
 							usage.CacheReadInputTokens = response.Usage.CacheReadInputTokens
 						}
+						common.MergeCacheWrite(mak, usage, response.Usage)
 					}
 				}
 
@@ -623,6 +624,7 @@ func (s *sOpenAI) ResponsesStream(ctx context.Context, request *ghttp.Request, i
 				if response.Usage.CacheReadInputTokens != 0 {
 					usage.CacheReadInputTokens = response.Usage.CacheReadInputTokens
 				}
+				common.MergeCacheWrite(mak, usage, response.Usage)
 			}
 		}
 

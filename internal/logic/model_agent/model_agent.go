@@ -341,6 +341,13 @@ func (s *sModelAgent) Pick(ctx context.Context, m *model.Model) (int, *model.Mod
 		return 0, nil, errors.ERR_NO_AVAILABLE_MODEL_AGENT
 	}
 
+	// 过滤不符合本次请求限定范围的模型代理
+	if filter := service.Session().GetModelAgentFilter(ctx); filter != nil {
+		if modelAgentList = slices.DeleteFunc(modelAgentList, func(modelAgent *model.ModelAgent) bool { return !filter(modelAgent) }); len(modelAgentList) == 0 {
+			return 0, nil, errors.ERR_UNSUPPORTED_ENDPOINT
+		}
+	}
+
 	// 过滤本次请求已失败的模型代理, 已全部失败时清空失败记录
 	filterModelAgentList, reset := lb.FilterModelAgents(modelAgentList, service.Session().GetErrorModelAgents(ctx))
 	if reset {
@@ -520,6 +527,13 @@ func (s *sModelAgent) PickGroup(ctx context.Context, m *model.Model, group *mode
 
 	if len(modelAgentList) == 0 {
 		return 0, nil, errors.ERR_NO_AVAILABLE_MODEL_AGENT
+	}
+
+	// 过滤不符合本次请求限定范围的模型代理
+	if filter := service.Session().GetModelAgentFilter(ctx); filter != nil {
+		if modelAgentList = slices.DeleteFunc(modelAgentList, func(modelAgent *model.ModelAgent) bool { return !filter(modelAgent) }); len(modelAgentList) == 0 {
+			return 0, nil, errors.ERR_UNSUPPORTED_ENDPOINT
+		}
 	}
 
 	// 过滤本次请求已失败的模型代理, 已全部失败时清空失败记录
@@ -804,6 +818,31 @@ func (s *sModelAgent) PickKey(ctx context.Context, modelAgent *model.ModelAgent)
 	}
 
 	return len(filterKeyList), filterKeyList[roundRobin.Index(len(filterKeyList))], nil
+}
+
+// 获取模型代理下指定的可用密钥, 不考虑负载和本次请求的失败记录
+func (s *sModelAgent) GetAvailableKey(ctx context.Context, modelAgent *model.ModelAgent, keyId string) (*model.Key, error) {
+
+	now := gtime.TimestampMilli()
+	defer func() {
+		logger.Debugf(ctx, "sModelAgent GetAvailableKey time: %d", gtime.TimestampMilli()-now)
+	}()
+
+	keys, err := s.GetCacheKeys(ctx, modelAgent.Id)
+	if err != nil || len(keys) == 0 {
+		if keys, err = s.GetKeys(ctx, modelAgent.Id); err != nil {
+			logger.Error(ctx, err)
+			return nil, err
+		}
+	}
+
+	for _, key := range keys {
+		if key.Id == keyId && key.Status == 1 {
+			return key, nil
+		}
+	}
+
+	return nil, errors.ERR_NO_AVAILABLE_MODEL_AGENT_KEY
 }
 
 // 移除模型代理密钥

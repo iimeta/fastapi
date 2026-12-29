@@ -26,6 +26,7 @@ const (
 	SESSION_KEEP_PREFERRED_KEY         = "session_keep_preferred_key"
 	SESSION_KEEP_HIT                   = "session_keep_hit"
 	SESSION_ENDPOINT                   = "session_endpoint"
+	SESSION_MODEL_AGENT_FILTER         = "session_model_agent_filter"
 )
 
 // 会话保持Redis Key — fastapi-admin内对应常量: internal/consts/consts.go SESSION_KEEP_*
@@ -72,6 +73,20 @@ const (
 	SMART_HEALTH_AGENT_FAIL_KEY    = "smart:health:agent:%s:fail"       // 代理失败计数
 	SMART_HEALTH_MODEL_SUCCESS_KEY = "smart:health:model:%s:%s:success" // 模型成功计数
 	SMART_HEALTH_MODEL_FAIL_KEY    = "smart:health:model:%s:%s:fail"    // 模型失败计数
+)
+
+const (
+	VIDEO_FORMAT_OPENAI   = "openai"               // 视频任务请求数据为OpenAI格式, 提交时由适配器转换
+	VIDEO_FORMAT_OFFICIAL = "official"             // 视频任务请求数据为厂商官方格式, 提交时原样发送
+	VIDEO_TASK_NOT_FOUND  = "video_task_not_found" // 视频任务不存在
+)
+
+// 与后台共用, 修改时需要同步
+const (
+	SAND_LIMIT_KEY       = "sand:limit:{%s:%s}"       // Sand.ai 渠道的上游调用次数
+	SAND_LIMIT_BLOCK_KEY = "sand:limit:{%s:%s}:block" // Sand.ai 渠道被上游限流后的退避
+	SAND_LIMIT_RETRY_KEY = "sand:limit:{%s:%s}:retry" // Sand.ai 渠道连续被上游限流的次数
+	SAND_NO_URL_KEY      = "sand:no_url:%s"           // Sand.ai 任务在上游已没有视频链接
 )
 
 const (

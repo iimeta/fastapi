@@ -91,7 +91,8 @@ func (s *sChat) Completions(ctx context.Context, params smodel.ChatCompletionReq
 		return response, err
 	}
 
-	request := params
+	request := common.ChatUpstreamRequest(params)
+	params.PromptCacheOptions = request.PromptCacheOptions // 计费用实际提交的缓存选项
 
 	if !gstr.Contains(mak.RealModel.Model, "*") {
 		request.Model = mak.RealModel.Model
@@ -272,7 +273,8 @@ func (s *sChat) CompletionsStream(ctx context.Context, params smodel.ChatComplet
 		return err
 	}
 
-	request := params
+	request := common.ChatUpstreamRequest(params)
+	params.PromptCacheOptions = request.PromptCacheOptions // 计费用实际提交的缓存选项
 
 	if !gstr.Contains(mak.RealModel.Model, "*") {
 		request.Model = mak.RealModel.Model
@@ -490,6 +492,7 @@ func (s *sChat) CompletionsStream(ctx context.Context, params smodel.ChatComplet
 				if response.Usage.CacheReadInputTokens != 0 {
 					usage.CacheReadInputTokens = response.Usage.CacheReadInputTokens
 				}
+				common.MergeCacheWrite(mak, usage, response.Usage)
 			}
 		}
 

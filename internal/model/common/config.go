@@ -180,6 +180,8 @@ type VideoTask struct {
 	StorageBaseUrl       string        `bson:"storage_base_url"       json:"storage_base_url"`             // 访问地址
 	StorageExpiresAt     time.Duration `bson:"storage_expires_at"     json:"storage_expires_at,omitempty"` // 存储过期时间, 单位: 分钟
 	StorageExpiredDelete bool          `bson:"storage_expired_delete" json:"storage_expired_delete"`       // 存储过期删除开关
+	IsShowUpstreamCost   bool          `bson:"is_show_upstream_cost"  json:"is_show_upstream_cost"`        // 是否向用户返回上游成本字段, 默认不返回
+	SandRateLimit        int           `bson:"sand_rate_limit"        json:"sand_rate_limit"`              // Sand.ai 单个渠道每60秒的上游调用次数上限, 创建、查询等分别计数, 0为官方默认值20
 }
 
 type FileTask struct {
