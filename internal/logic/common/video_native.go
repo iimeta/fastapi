@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"github.com/gogf/gf/v2/encoding/gjson"
+	"github.com/gogf/gf/v2/errors/gcode"
+	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/net/ghttp"
 	"github.com/gogf/gf/v2/net/gtrace"
 	"github.com/gogf/gf/v2/util/gconv"
@@ -23,6 +25,7 @@ type VideoNativeError struct {
 	Message string
 	Param   string
 	Type    string
+	Details any // 部分厂商的错误详情, 原样返回
 }
 
 func (e *VideoNativeError) Error() string {
@@ -38,9 +41,18 @@ type VideoNative struct {
 	NotFoundStatus int                                                // 任务不存在时的官方状态码, 默认 404
 	Parse          func(body []byte) *VideoNativeError                // 解析上游错误响应体
 	Body           func(ctx context.Context, e *VideoNativeError) any // 组装官方错误响应体
+
+	// 以下为可选项
+	ErrorCodes   map[string]*VideoNativeError                                     // 网关自身错误按网关错误码对应的官方状态码和错误码, 优先于 Codes
+	AccountError *VideoNativeError                                                // 渠道账号错误(欠费、密钥失效等)对外的状态码和错误码, 为空时保持上游的值
+	Header       func(ctx context.Context, e *VideoNativeError) map[string]string // 错误响应需要附带的响应头
+	IsLogQuiet   bool                                                             // 正文可能是整个文件或带签名的下载链接, 不写入调试日志
 }
 
 var videoNatives = []*VideoNative{
+	sandNative,
+	sandAssetNative,
+	sandArkNative, // 路径包含火山的路径, 需要排在前面
 	{
 		Provider: sconsts.PROVIDER_VOLC_ENGINE,
 		Match: func(path string) bool {
@@ -200,6 +212,60 @@ var videoNatives = []*VideoNative{
 			}
 		},
 	},
+	{
+		Provider:   sconsts.PROVIDER_KLING,
+		IsLogQuiet: true,
+		Match: func(path string) bool {
+			return path == "/kling" || strings.HasPrefix(path, "/kling/")
+		},
+		Codes: map[int]string{
+			http.StatusBadRequest:          "1201",
+			http.StatusUnauthorized:        "1002",
+			http.StatusForbidden:           "1103",
+			http.StatusNotFound:            "1203",
+			http.StatusTooManyRequests:     "1101",
+			http.StatusInternalServerError: "5000",
+			http.StatusServiceUnavailable:  "5001",
+			http.StatusGatewayTimeout:      "5002",
+		},
+		NotFoundCode: "1203",
+		ErrorCodes: map[string]*VideoNativeError{
+			"invalid_request_error": {Status: http.StatusUnauthorized, Code: "1001"}, // 没有传密钥
+			"model_disabled":        {Status: http.StatusForbidden, Code: "1103"},
+			"group_disabled":        {Status: http.StatusForbidden, Code: "1103"},
+			"group_expired":         {Status: http.StatusForbidden, Code: "1103"},
+			"unsupported_endpoint":  {Status: http.StatusNotFound, Code: "1203"},
+			"unknown_url":           {Status: http.StatusNotFound, Code: "1202"},
+		},
+		AccountError: &VideoNativeError{Status: http.StatusServiceUnavailable, Code: "5001", Message: "The service is temporarily unavailable, please try again later."},
+		Parse: func(body []byte) *VideoNativeError {
+			j := gjson.New(body)
+			return &VideoNativeError{
+				Code:    j.Get("code").String(),
+				Message: j.Get("message").String(),
+			}
+		},
+		Body: func(ctx context.Context, e *VideoNativeError) any {
+
+			// 官方的错误码是整数
+			code := gconv.Int(e.Code)
+			if code == 0 {
+				code = 5000
+			}
+
+			return map[string]any{
+				"code":       code,
+				"message":    e.Message,
+				"request_id": gtrace.GetTraceID(ctx),
+			}
+		},
+	},
+}
+
+// IsVideoLogQuiet 该路径的请求和响应正文是否不写入调试日志
+func IsVideoLogQuiet(path string) bool {
+	native := getVideoNative(path)
+	return native != nil && native.IsLogQuiet
 }
 
 func getVideoNative(path string) *VideoNative {
@@ -231,6 +297,11 @@ func WriteVideoNativeError(r *ghttp.Request, err error) bool {
 	logger.Infof(ctx, "WriteVideoNativeError url: %s, status: %d, response: %s", r.GetUrl(), nativeError.Status, body)
 
 	r.Response.Header().Set("Content-Type", "application/json")
+	if native.Header != nil {
+		for key, value := range native.Header(ctx, nativeError) {
+			r.Response.Header().Set(key, value)
+		}
+	}
 	r.Response.WriteStatus(nativeError.Status, body)
 
 	return true
@@ -256,14 +327,30 @@ func (n *VideoNative) convError(ctx context.Context, err error) *VideoNativeErro
 
 		e := errors.Error(ctx, fastApiError.(error))
 
+		errCode := gconv.String(fastApiError.ErrCode())
+
+		// 当前密钥的分组都没有请求的模型
+		if errors.Is(err, errors.ERR_GROUP_IS_NIL) {
+			errCode = "group_not_found"
+		}
+
+		if native := n.ErrorCodes[errCode]; native != nil {
+			return &VideoNativeError{Status: native.Status, Code: native.Code, Message: e.ErrMessage()}
+		}
+
 		status, code := e.Status(), n.Codes[e.Status()]
-		if gconv.String(fastApiError.ErrCode()) == consts.VIDEO_TASK_NOT_FOUND {
+		if errCode == consts.VIDEO_TASK_NOT_FOUND {
 			if code = n.NotFoundCode; n.NotFoundStatus != 0 {
 				status = n.NotFoundStatus
 			}
 		}
 
 		return &VideoNativeError{Status: status, Code: code, Message: e.ErrMessage()}
+	}
+
+	// 框架在进入接口之前解析请求失败, 如请求体不是合法的 JSON
+	if gerror.Code(err) == gcode.CodeInvalidParameter {
+		return &VideoNativeError{Status: http.StatusBadRequest, Code: n.Codes[http.StatusBadRequest], Message: "The request body is not a valid JSON object."}
 	}
 
 	message := "The service is temporarily unavailable, please try again later."
@@ -285,6 +372,9 @@ func (n *VideoNative) convUpstreamError(ctx context.Context, upstream *serrors.U
 	isShield := !strings.HasPrefix(shielded, upstream.Error())
 
 	switch {
+	case upstream.IsAccountError && n.AccountError != nil:
+		// 不能让客户端误以为是自己欠费或密钥错误
+		e.Status, e.Code, e.Message = n.AccountError.Status, n.AccountError.Code, n.AccountError.Message
 	case isChannelAccountError(upstream) && isShield:
 		// 渠道的密钥失效、欠费等: 状态码和错误码保持官方值, 文案不外露渠道账号信息
 		e.Message = "The upstream channel is not available, please contact the administrator."

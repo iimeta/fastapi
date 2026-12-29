@@ -13,6 +13,8 @@ import (
 	"testing"
 
 	"github.com/gogf/gf/v2/encoding/gjson"
+	"github.com/gogf/gf/v2/errors/gcode"
+	"github.com/gogf/gf/v2/errors/gerror"
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	serrors "github.com/iimeta/fastapi-sdk/v2/errors"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
@@ -54,6 +56,39 @@ func TestReplaceVideoModel(t *testing.T) {
 
 	if string(fields["model"]) != `"ep-1"` || string(fields["seed"]) != "9007199254740993" || string(fields["unknown"]) != `{"a":[1.0,null]}` || len(fields) != 4 {
 		t.Fatalf("body = %s", body)
+	}
+}
+
+func TestResolveVideoModel(t *testing.T) {
+
+	mak := &MAK{
+		RealModel:  &model.Model{Model: "public"},
+		ModelAgent: &model.ModelAgent{IsEnableModelReplace: true, ReplaceModels: []string{"public"}, TargetModels: []string{"ep-1"}},
+	}
+
+	if got := resolveVideoModel(mak, "public"); got != "ep-1" {
+		t.Fatalf("replaced model = %s", got)
+	}
+
+	// 模型名带通配符时使用客户端请求的模型
+	mak = &MAK{RealModel: &model.Model{Model: "kling-*"}, ModelAgent: &model.ModelAgent{}}
+	if got := resolveVideoModel(mak, "kling-4.0"); got != "kling-4.0" {
+		t.Fatalf("wildcard model = %s", got)
+	}
+}
+
+// 除模型名外逐字节保留: 重复字段、字段顺序和数字写法都由上游判断
+func TestReplaceVideoModelKeepsBytes(t *testing.T) {
+
+	mak := &MAK{RealModel: &model.Model{Model: "up"}, ModelAgent: &model.ModelAgent{}}
+
+	for body, want := range map[string]string{
+		`{ "seed": 1, "model" : "m", "seed":2, "n":1.0, "parts":[{"model":"keep"}, "model"] }`: `{ "seed": 1, "model" : "up", "seed":2, "n":1.0, "parts":[{"model":"keep"}, "model"] }`,
+		`{"model":"\u006d\"","model":"m"}`: `{"model":"up","model":"up"}`,
+	} {
+		if got, err := replaceVideoModel(mak, []byte(body)); err != nil || string(got) != want {
+			t.Errorf("got %s, err: %v", got, err)
+		}
 	}
 }
 
@@ -109,6 +144,31 @@ func TestVideoNativeError(t *testing.T) {
 			name: "百炼网关密钥错误", provider: sconsts.PROVIDER_BAILIAN,
 			err: errors.ERR_INVALID_API_KEY, status: 401, code: "InvalidApiKey", codePath: "code",
 		},
+		{
+			name: "请求体不是合法 JSON 是请求错误, 不是服务故障", provider: sconsts.PROVIDER_VOLC_ENGINE,
+			err: gerror.WrapCode(gcode.CodeInvalidParameter, errors.New("unexpected end"), "Parse JSON body failed"), status: 400, code: "InvalidParameter", codePath: "error.code",
+		},
+		{
+			name: "可灵参数错误原样返回, 错误码为整数", provider: sconsts.PROVIDER_KLING,
+			err:    &serrors.UpstreamError{HttpStatusCode: 400, Body: []byte(`{"code":1201,"message":"duration is invalid","request_id":"up-1"}`), Err: errors.New("x")},
+			status: 400, code: "1201", codePath: "code", contains: `"code":1201`, excludes: "up-1",
+		},
+		{
+			name: "可灵内容安全策略", provider: sconsts.PROVIDER_KLING,
+			err:    &serrors.UpstreamError{HttpStatusCode: 400, Body: []byte(`{"code":1301,"message":"Trigger the content security policy"}`), Err: errors.New("x")},
+			status: 400, code: "1301", codePath: "code", contains: "content security",
+		},
+		{
+			name: "可灵渠道欠费不是用户欠费", provider: sconsts.PROVIDER_KLING,
+			err:    &serrors.UpstreamError{HttpStatusCode: 429, Body: []byte(`{"code":1101,"message":"Account in arrears"}`), Err: errors.New("x"), IsAccountError: true},
+			status: 503, code: "5001", codePath: "code", excludes: "arrears",
+		},
+		{name: "可灵没有传密钥", provider: sconsts.PROVIDER_KLING, err: errors.ERR_NOT_API_KEY, status: 401, code: "1001", codePath: "code"},
+		{name: "可灵密钥错误", provider: sconsts.PROVIDER_KLING, err: errors.ERR_INVALID_API_KEY, status: 401, code: "1002", codePath: "code"},
+		{name: "可灵用户额度不足", provider: sconsts.PROVIDER_KLING, err: errors.ERR_INSUFFICIENT_QUOTA, status: 429, code: "1101", codePath: "code"},
+		{name: "可灵路径不支持", provider: sconsts.PROVIDER_KLING, err: errors.ERR_NOT_FOUND, status: 404, code: "1202", codePath: "code"},
+		{name: "可灵渠道厂商不符", provider: sconsts.PROVIDER_KLING, err: errors.ERR_UNSUPPORTED_ENDPOINT, status: 404, code: "1203", codePath: "code"},
+		{name: "可灵任务不存在", provider: sconsts.PROVIDER_KLING, err: NewVideoTaskNotFound("video_1"), status: 404, code: "1203", codePath: "code"},
 		{
 			name: "提交结果不明要告诉客户端", provider: sconsts.PROVIDER_BAILIAN,
 			err: &SubmitUnknownError{Err: errors.New("dial 10.0.0.1 timeout")}, status: 500, code: "InternalError", codePath: "code", contains: "may or may not have been created", excludes: "10.0.0.1",
@@ -176,6 +236,10 @@ func TestGetVideoNative(t *testing.T) {
 		"/v2/query/video_generation/video_1":                     sconsts.PROVIDER_MINIMAX,
 		"/v1/videos":                                             "",
 		"/v1/videos/video_1":                                     "",
+		"/kling/tasks":                                           sconsts.PROVIDER_KLING,
+		"/kling/text-to-video/kling-4.0":                         sconsts.PROVIDER_KLING,
+		"/kling/v1/videos/text2video":                            sconsts.PROVIDER_KLING,
+		"/klingon/v1/files":                                      "",
 	} {
 		got := ""
 		if native := getVideoNative(path); native != nil {
@@ -193,6 +257,41 @@ func TestTrimInlineMedia(t *testing.T) {
 
 	if len(gjson.MustEncode(data)) > 200 || !strings.Contains(gjson.MustEncodeString(data), `"model":"m"`) {
 		t.Fatalf("data = %s", gjson.MustEncodeString(data))
+	}
+}
+
+// 部分厂商的 Base64 不带 data: 前缀, 超过单文档大小上限会导致落库失败、已提交的任务丢失
+func TestTrimInlineMediaWithoutPrefix(t *testing.T) {
+
+	prompt := strings.Repeat("字", 4000)
+
+	data := trimInlineMedia(map[string]any{"contents": []any{map[string]any{"url": strings.Repeat("A", 20<<20)}}, "prompt": prompt})
+
+	if len(gjson.MustEncode(data)) > 20000 || data.(map[string]any)["prompt"] != prompt {
+		t.Fatalf("size = %d", len(gjson.MustEncode(data)))
+	}
+}
+
+// 渠道欠费时不能让客户端误以为是自己欠费
+func TestUpstreamAccountError(t *testing.T) {
+
+	initTestConfig()
+
+	native := &VideoNative{
+		AccountError: &VideoNativeError{Status: 503, Code: "unavailable", Message: "unavailable"},
+		Parse: func(body []byte) *VideoNativeError {
+			return &VideoNativeError{Code: "1101", Message: string(body)}
+		},
+	}
+
+	upstream := &serrors.UpstreamError{HttpStatusCode: 429, Body: []byte("arrears"), Err: errors.New("arrears"), IsAccountError: true}
+
+	if e := native.convError(context.Background(), upstream); e.Status != 503 || e.Code != "unavailable" || e.Message != "unavailable" {
+		t.Fatalf("e = %+v", e)
+	}
+
+	if upstream.IsAccountError = false; native.convError(context.Background(), upstream).Status != 429 {
+		t.Fatal("other errors must keep the upstream status")
 	}
 }
 

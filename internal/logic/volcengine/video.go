@@ -63,7 +63,7 @@ func (s *sVolcEngine) VideoCreate(ctx context.Context, request *ghttp.Request, f
 		},
 	}
 
-	if submit.Callback != "" && !isHttpUrl(submit.Callback) {
+	if submit.Callback != "" && !common.IsHttpUrl(submit.Callback) {
 		return nil, &common.VideoNativeError{Status: 400, Code: "InvalidParameter.callback_url", Message: "The parameter `callback_url` specified in the request is not valid.", Param: "callback_url"}
 	}
 
@@ -302,11 +302,6 @@ func detectVideoMode(req *smodel.VolcVideoCreateReq) string {
 		}
 	}
 	return "no_video_input"
-}
-
-func isHttpUrl(rawUrl string) bool {
-	u, err := url.Parse(rawUrl)
-	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
 }
 
 func draftTaskId(req *smodel.VolcVideoCreateReq) string {

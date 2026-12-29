@@ -80,6 +80,14 @@ const (
 	VIDEO_TASK_NOT_FOUND  = "video_task_not_found" // 视频任务不存在
 )
 
+// 与后台共用, 修改时需要同步
+const (
+	SAND_LIMIT_KEY       = "sand:limit:{%s:%s}"       // Sand.ai 渠道的上游调用次数
+	SAND_LIMIT_BLOCK_KEY = "sand:limit:{%s:%s}:block" // Sand.ai 渠道被上游限流后的退避
+	SAND_LIMIT_RETRY_KEY = "sand:limit:{%s:%s}:retry" // Sand.ai 渠道连续被上游限流的次数
+	SAND_NO_URL_KEY      = "sand:no_url:%s"           // Sand.ai 任务在上游已没有视频链接
+)
+
 const (
 	ACTION_CREATE         = "create"
 	ACTION_UPDATE         = "update"

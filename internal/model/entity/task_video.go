@@ -52,4 +52,8 @@ type TaskVideo struct {
 	CallbackStatus  string `bson:"callback_status,omitempty"`  // 最近一次已通知的状态
 	CallbackRetry   int    `bson:"callback_retry,omitempty"`   // 当前状态通知失败次数
 	CallbackPending bool   `bson:"callback_pending,omitempty"` // 是否还有需要通知的状态
+
+	ExternalTaskId string              `bson:"external_task_id,omitempty"` // 客户端自定义的任务ID, 同一密钥下唯一
+	ExtraFiles     []*common.VideoFile `bson:"extra_files,omitempty"`      // 除主视频外转存的文件, 如水印视频、多个输出
+	RefreshedAt    int64               `bson:"refreshed_at,omitempty"`     // 最近一次向上游刷新文件地址的时间
 }

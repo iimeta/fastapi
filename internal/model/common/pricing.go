@@ -119,6 +119,8 @@ type VideoGenerationPricing struct {
 
 	InputRatio     float64 `bson:"input_ratio,omitempty"      json:"input_ratio,omitempty"`      // 输入视频每秒的倍率, 0为输入视频不单独计费
 	IsExactSeconds bool    `bson:"is_exact_seconds,omitempty" json:"is_exact_seconds,omitempty"` // 按实际小数秒计费, 默认输出秒数向上取整
+
+	IsInputMinOutput bool `bson:"is_input_min_output,omitempty" json:"is_input_min_output,omitempty"` // 有输入视频时, 输入秒数不足输出秒数的按输出秒数计费
 }
 
 // VideoPricingQuery 匹配视频生成价格档位的条件, 零值表示未知

@@ -2,6 +2,7 @@ package video
 
 import (
 	"context"
+	"net/http"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -21,6 +22,7 @@ import (
 	sconsts "github.com/iimeta/fastapi-sdk/v2/consts"
 	smodel "github.com/iimeta/fastapi-sdk/v2/model"
 	"github.com/iimeta/fastapi-sdk/v2/options"
+	sutil "github.com/iimeta/fastapi-sdk/v2/util"
 	v1 "github.com/iimeta/fastapi/v2/api/video/v1"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/consts"
@@ -111,6 +113,13 @@ func (s *sVideo) Create(ctx context.Context, params *v1.CreateReq, fallbackModel
 		return response, err
 	}
 
+	// 可灵只支持官方格式的 /kling 接口, 当场拒绝, 不能等到后台提交时才失败
+	if common.GetProviderCode(ctx, mak.Provider) == sconsts.PROVIDER_KLING {
+		err = errors.ERR_UNSUPPORTED_ENDPOINT
+		logger.Error(ctx, err)
+		return response, err
+	}
+
 	videoId = "video_" + gtrace.GetTraceID(ctx)
 
 	requestData, inputFilePaths, err = persistVideoCreateInput(ctx, params)
@@ -193,6 +202,13 @@ func (s *sVideo) Remix(ctx context.Context, params *v1.RemixReq, fallbackModelAg
 	mak.Model = origin.Model
 
 	if err = mak.InitMAK(ctx); err != nil {
+		logger.Error(ctx, err)
+		return response, err
+	}
+
+	// 可灵只支持官方格式的 /kling 接口, 当场拒绝, 不能等到后台提交时才失败
+	if common.GetProviderCode(ctx, mak.Provider) == sconsts.PROVIDER_KLING {
+		err = errors.ERR_UNSUPPORTED_ENDPOINT
 		logger.Error(ctx, err)
 		return response, err
 	}
@@ -427,6 +443,11 @@ func (s *sVideo) Retrieve(ctx context.Context, params *v1.RetrieveReq) (response
 		return common.XAIVideoResponse(ctx, taskVideo), nil
 	}
 
+	if err = common.RefreshSandVideo(ctx, taskVideo); err != nil {
+		logger.Error(ctx, err)
+		return response, err
+	}
+
 	// 失败任务的错误信息按 errors.ShieldError 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回
 	if taskVideo.Error != nil {
 		taskVideo.Error.Code, taskVideo.Error.Message = errors.ShieldError(ctx, taskVideo.Error.Code, taskVideo.Error.Message)
@@ -606,6 +627,11 @@ func (s *sVideo) Content(ctx context.Context, params *v1.ContentReq) (response s
 		return response, err
 	}
 
+	if err = common.RefreshSandVideo(ctx, taskVideo); err != nil {
+		logger.Error(ctx, err)
+		return response, err
+	}
+
 	if videoStatus(taskVideo) != "completed" {
 		err = errors.NewError(404, "invalid_request_error", "Video is not ready yet, use GET /v1/videos/{video_id} to check status.", "invalid_request_error", nil)
 		return response, err
@@ -618,6 +644,21 @@ func (s *sVideo) Content(ctx context.Context, params *v1.ContentReq) (response s
 			response = smodel.VideoContentResponse{Data: bytes}
 			return response, nil
 		}
+	}
+
+	// 链接刚刷新过, 直接下载, 不再占用上游的查询次数
+	if taskVideo.ProviderCode == sconsts.PROVIDER_SAND {
+
+		if taskVideo.VideoUrl == "" {
+			err = errors.NewError(404, "invalid_request_error", "Video with id '"+params.VideoId+"' is no longer available.", "invalid_request_error", nil)
+			return response, err
+		}
+
+		if response.Data, _, err = sutil.HttpQuiet(ctx, http.MethodGet, taskVideo.VideoUrl, nil, nil, config.Cfg.Base.ShortTimeout*time.Second, config.Cfg.Http.ProxyUrl, nil); err != nil {
+			logger.Error(ctx, err)
+		}
+
+		return response, err
 	}
 
 	logVideo, err := dao.LogVideo.FindOne(ctx, bson.M{"trace_id": taskVideo.TraceId, "status": 1})
