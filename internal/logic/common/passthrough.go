@@ -24,7 +24,7 @@ type EffectivePassthrough struct {
 
 // 请求保留头(不透传)
 var ReqReservedHeaders = []string{
-	"authorization", "x-api-key", "api-key", "x-goog-api-key",
+	"authorization", "x-api-key", "api-key", "x-goog-api-key", "xi-api-key",
 	"host", "connection", "keep-alive", "transfer-encoding", "upgrade",
 	"content-length", "content-type", "trace-id", "x-fastapi-request-id",
 	"accept-encoding", "forwarded", "x-forwarded-for", "x-real-ip",

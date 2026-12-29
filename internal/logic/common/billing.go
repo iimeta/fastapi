@@ -65,7 +65,11 @@ func Billing(ctx context.Context, mak *MAK, billingData *common.BillingData, bil
 		case "vision":
 			vision(ctx, mak, billingData, &spend)
 		case "audio":
-			audio(ctx, mak, billingData, &spend)
+			if billingData.AudioUsage != nil {
+				spend.Audio = billingData.AudioUsage.Spend(mak.ReqModel.Pricing.Audio)
+			} else {
+				audio(ctx, mak, billingData, &spend)
+			}
 		case "audio_cache":
 			audioCache(ctx, mak, billingData, &spend)
 		case "video_generation":

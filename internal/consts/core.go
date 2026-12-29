@@ -14,6 +14,8 @@ const (
 	ERROR_MODEL_AGENT     = "api:error:model:agent:%s"
 	ERROR_MODEL_AGENT_KEY = "api:error:model:agent:key:%s"
 
+	ELEVENLABS_REQUEST_KEY = "api:elevenlabs:request:%d:%s" // 用户ID, 上游request_id
+
 	ACCESS_TOKEN_KEY = "api:baidu:access_token:%s"
 	GCP_TOKEN_KEY    = "api:gcp:token:%s"
 )

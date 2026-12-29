@@ -11,6 +11,7 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 	"github.com/gogf/gf/v2/text/gstr"
 	"github.com/gogf/gf/v2/util/gconv"
+	"github.com/iimeta/fastapi-sdk/v2/elevenlabs"
 	serrors "github.com/iimeta/fastapi-sdk/v2/errors"
 	"github.com/iimeta/fastapi/v2/internal/config"
 	"github.com/iimeta/fastapi/v2/internal/consts"
@@ -55,6 +56,7 @@ var (
 	ERR_UNSUPPORTED_BILLING_METHOD_MODEL  = NewError(400, "unsupported_billing_method_model", "Billing methods not supported by the current model.", "fastapi_request_error", nil)
 	ERR_UNSUPPORTED_BILLING_METHOD_GROUP  = NewError(400, "unsupported_billing_method_group", "Billing methods not supported by the current group.", "fastapi_request_error", nil)
 	ERR_UNSUPPORTED_ENDPOINT              = NewError(400, "unsupported_endpoint", "This endpoint is not supported by the current model.", "fastapi_request_error", nil)
+	ERR_PINNED_ACCOUNT_UNAVAILABLE        = NewError(503, "account_unavailable", "The upstream account that owns the requested voice or request ID is currently unavailable.", "fastapi_request_error", nil)
 	ERR_NOT_API_KEY                       = NewError(401, "invalid_request_error", "You didn't provide an API key.", "fastapi_request_error", nil)
 	ERR_INVALID_API_KEY                   = NewError(401, "invalid_api_key", "Incorrect API key provided or has been disabled.", "fastapi_request_error", nil)
 	ERR_API_KEY_DISABLED                  = NewError(401, "api_key_disabled", "Key has been disabled.", "fastapi_request_error", nil)
@@ -138,6 +140,24 @@ func Error(ctx context.Context, err error) (iFastApiError IFastApiError) {
 
 	if e, ok := err.(IFastApiError); ok {
 		return NewErrorf(e.Status(), e.ErrCode(), e.ErrMessage()+" TraceId: %s Timestamp: %d", e.ErrType(), e.ErrParam(), gtrace.GetTraceID(ctx), gtime.TimestampMilli()).(IFastApiError)
+	}
+
+	elevenLabsError := &elevenlabs.Error{}
+	if As(err, &elevenLabsError) {
+
+		code, message := elevenLabsError.Code, elevenLabsError.Message
+
+		// 保留上游状态码, 只对外说明请求自身的问题, 渠道账号和上游服务的问题仍按屏蔽规则处理
+		if !elevenLabsError.IsLocal && (elevenLabsError.IsAccountError() || elevenLabsError.HttpStatusCode == 403 || elevenLabsError.HttpStatusCode >= 500) && !isNotShieldError(ctx, err.Error()) {
+			code, message = "upstream_error", "Unknown Error."
+		}
+
+		var param any
+		if elevenLabsError.Param != "" {
+			param = elevenLabsError.Param
+		}
+
+		return NewErrorf(elevenLabsError.HttpStatusCode, code, "%s TraceId: %s Timestamp: %d", "fastapi_request_error", param, message, gtrace.GetTraceID(ctx), gtime.TimestampMilli()).(IFastApiError)
 	}
 
 	// 不屏蔽错误

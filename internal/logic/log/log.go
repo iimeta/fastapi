@@ -657,6 +657,7 @@ func (s *sLog) Audio(ctx context.Context, audioLog model.LogAudio, retry ...int)
 		Action:       audioLog.Action,
 		Input:        audioLog.AudioReq.Input,
 		Text:         audioLog.AudioRes.Text,
+		AudioUsage:   audioLog.AudioRes.Usage,
 		Spend:        audioLog.Spend,
 		TotalTime:    audioLog.AudioRes.TotalTime,
 		InternalTime: internalTime,

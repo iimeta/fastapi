@@ -16,6 +16,7 @@ import (
 	_ "github.com/iimeta/fastapi/v2/internal/logic/common"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/core"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/dashboard"
+	_ "github.com/iimeta/fastapi/v2/internal/logic/elevenlabs"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/embedding"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/file"
 	_ "github.com/iimeta/fastapi/v2/internal/logic/general"

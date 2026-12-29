@@ -51,6 +51,9 @@ func AfterHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 	} else if after.IsBatch {
 		batchHandler(ctx, mak, after)
 		return
+	} else if after.AudioUsage != nil {
+		audioHandler(ctx, mak, after)
+		return
 	}
 
 	switch mak.ReqModel.Type {
@@ -324,12 +327,15 @@ func imageHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 
 func audioHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 
-	if after.RetryInfo == nil && (after.Error == nil || IsBillableAborted(after.Error, after.Usage)) {
+	isBillableAborted := IsBillableAborted(after.Error, after.Usage, after.AudioUsage != nil && after.AudioUsage.HasOutput)
+
+	if after.RetryInfo == nil && (after.Error == nil || isBillableAborted) {
 
 		billingData := &mcommon.BillingData{
 			AudioInput:  after.AudioInput,
 			AudioMinute: after.AudioMinute,
-			IsAborted:   IsBillableAborted(after.Error, after.Usage),
+			AudioUsage:  after.AudioUsage,
+			IsAborted:   isBillableAborted,
 		}
 
 		// 计算花费
@@ -354,6 +360,7 @@ func audioHandler(ctx context.Context, mak *MAK, after *mcommon.AfterHandler) {
 		Text:         after.AudioText,
 		MsgId:        resolveAudioMsgId(after),
 		Minute:       after.AudioMinute,
+		Usage:        after.AudioUsage,
 		Error:        after.Error,
 		TotalTime:    after.TotalTime,
 		InternalTime: after.InternalTime,

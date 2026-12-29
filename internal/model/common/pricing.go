@@ -96,8 +96,13 @@ type VisionPricing struct {
 }
 
 type AudioPricing struct {
-	InputRatio  float64 `bson:"input_ratio,omitempty"  json:"input_ratio,omitempty"`  // 输入倍率
-	OutputRatio float64 `bson:"output_ratio,omitempty" json:"output_ratio,omitempty"` // 输出倍率
+	InputRatio          float64              `bson:"input_ratio,omitempty"           json:"input_ratio,omitempty"`           // 输入倍率
+	OutputRatio         float64              `bson:"output_ratio,omitempty"          json:"output_ratio,omitempty"`          // 输出倍率
+	IsRequestCharacters bool                 `bson:"is_request_characters,omitempty" json:"is_request_characters,omitempty"` // 始终按请求文本的字符数计费, 不采用上游返回的字符费用
+	CharacterRate       float64              `bson:"character_rate,omitempty"        json:"character_rate,omitempty"`        // 每字符费用, 上游未返回字符费用时使用, 默认 1
+	MinCharacters       int                  `bson:"min_characters,omitempty"        json:"min_characters,omitempty"`        // 最低计费字符数
+	MinSeconds          float64              `bson:"min_seconds,omitempty"           json:"min_seconds,omitempty"`           // 最低计费时长, 单位: 秒
+	Addons              []*AudioAddonPricing `bson:"addons,omitempty"                json:"addons,omitempty"`                // 附加项
 }
 
 type VideoPricing struct {
@@ -163,6 +168,7 @@ type BillingData struct {
 	ServiceTier            string
 	AudioInput             string
 	AudioMinute            float64
+	AudioUsage             *AudioUsage
 	EmbeddingRequest       smodel.EmbeddingRequest
 	ModerationRequest      smodel.ModerationRequest
 	Seconds                int
@@ -255,6 +261,7 @@ type AudioSpend struct {
 	Pricing      *AudioPricing `bson:"pricing,omitempty"       json:"pricing,omitempty"`       // 定价
 	InputTokens  int           `bson:"input_tokens,omitempty"  json:"input_tokens,omitempty"`  // 输入Token数
 	OutputTokens int           `bson:"output_tokens,omitempty" json:"output_tokens,omitempty"` // 输出Token数
+	AddonTokens  int           `bson:"addon_tokens,omitempty"  json:"addon_tokens,omitempty"`  // 附加项花费Token数, 已包含在花费Token数中
 	SpendTokens  int           `bson:"spend_tokens,omitempty"  json:"spend_tokens,omitempty"`  // 花费Token数
 }
 
