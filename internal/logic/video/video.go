@@ -78,6 +78,7 @@ func (s *sVideo) Create(ctx context.Context, params *v1.CreateReq, fallbackModel
 				afterHandler := &mcommon.AfterHandler{
 					Action:         consts.ACTION_CREATE,
 					IsAsync:        true,
+					VideoFormat:    consts.VIDEO_FORMAT_OPENAI,
 					VideoId:        videoId,
 					Prompt:         params.Prompt,
 					Seconds:        gconv.Int(params.Seconds),
@@ -161,6 +162,7 @@ func (s *sVideo) Remix(ctx context.Context, params *v1.RemixReq, fallbackModelAg
 				afterHandler := &mcommon.AfterHandler{
 					Action:             consts.ACTION_REMIX,
 					IsAsync:            true,
+					VideoFormat:        consts.VIDEO_FORMAT_OPENAI,
 					VideoId:            videoId,
 					RemixedFromVideoId: params.VideoId,
 					RequestData:        requestData,
@@ -271,6 +273,7 @@ func (s *sVideo) List(ctx context.Context, params *v1.ListReq) (response smodel.
 	filter := bson.M{
 		"creator":    service.Session().GetSecretKey(ctx),
 		"status":     bson.M{"$nin": []string{"deleted", "expired"}},
+		"$nor":       []bson.M{{"status": "completed", "expires_at": bson.M{"$gt": 0, "$lte": time.Now().Unix()}}},
 		"created_at": bson.M{"$gt": time.Now().Add(-24 * time.Hour).UnixMilli()},
 	}
 
@@ -318,12 +321,7 @@ func (s *sVideo) List(ctx context.Context, params *v1.ListReq) (response smodel.
 		return response, nil
 	}
 
-	mak.Model = results[0].Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return response, err
-	}
+	mak.InitTaskMAK(ctx, results[0])
 
 	response = smodel.VideoListResponse{
 		Object:  "list",
@@ -343,7 +341,7 @@ func (s *sVideo) List(ctx context.Context, params *v1.ListReq) (response smodel.
 			Id:        result.VideoId,
 			Object:    "video",
 			Model:     result.Model,
-			Status:    result.Status,
+			Status:    videoStatus(result),
 			Progress:  result.Progress,
 			CreatedAt: result.CreatedAt / 1000,
 			Size:      fmt.Sprintf("%dx%d", result.Width, result.Height),
@@ -422,11 +420,11 @@ func (s *sVideo) Retrieve(ctx context.Context, params *v1.RetrieveReq) (response
 		return response, err
 	}
 
-	mak.Model = taskVideo.Model
+	mak.InitTaskMAK(ctx, taskVideo)
 
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return response, err
+	// 该路径也是 xAI 官方的查询接口, 官方格式创建的任务按官方格式返回
+	if taskVideo.Format == consts.VIDEO_FORMAT_OFFICIAL && taskVideo.ProviderCode == sconsts.PROVIDER_X {
+		return common.XAIVideoResponse(ctx, taskVideo), nil
 	}
 
 	// 失败任务的错误信息按 errors.ShieldError 逻辑处理: 屏蔽的错误统一返回未知错误, 不屏蔽的原样返回
@@ -443,7 +441,7 @@ func (s *sVideo) Retrieve(ctx context.Context, params *v1.RetrieveReq) (response
 		Id:        taskVideo.VideoId,
 		Object:    "video",
 		Model:     taskVideo.Model,
-		Status:    taskVideo.Status,
+		Status:    videoStatus(taskVideo),
 		Progress:  taskVideo.Progress,
 		CreatedAt: taskVideo.CreatedAt / 1000,
 		Size:      fmt.Sprintf("%dx%d", taskVideo.Width, taskVideo.Height),
@@ -519,12 +517,7 @@ func (s *sVideo) Delete(ctx context.Context, params *v1.DeleteReq) (response smo
 		return response, err
 	}
 
-	mak.Model = taskVideo.Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return response, err
-	}
+	mak.InitTaskMAK(ctx, taskVideo)
 
 	if err := dao.TaskVideo.UpdateById(ctx, taskVideo.Id, bson.M{"status": "deleted", "video_url": "", "file_name": "", "file_path": ""}); err != nil {
 		logger.Error(ctx, err)
@@ -613,17 +606,12 @@ func (s *sVideo) Content(ctx context.Context, params *v1.ContentReq) (response s
 		return response, err
 	}
 
-	if taskVideo.Status != "completed" {
+	if videoStatus(taskVideo) != "completed" {
 		err = errors.NewError(404, "invalid_request_error", "Video is not ready yet, use GET /v1/videos/{video_id} to check status.", "invalid_request_error", nil)
 		return response, err
 	}
 
-	mak.Model = taskVideo.Model
-
-	if err = mak.InitMAK(ctx); err != nil {
-		logger.Error(ctx, err)
-		return response, err
-	}
+	mak.InitTaskMAK(ctx, taskVideo)
 
 	if config.Cfg.VideoTask.IsEnableStorage && taskVideo.FilePath != "" {
 		if bytes := gfile.GetBytes(taskVideo.FilePath); bytes != nil {
@@ -654,6 +642,16 @@ func (s *sVideo) Content(ctx context.Context, params *v1.ContentReq) (response s
 	}
 
 	return response, nil
+}
+
+// 已完成的任务在转存文件过期后仍保存为 completed, OpenAI 格式接口对外保持原有的 expired
+func videoStatus(task *entity.TaskVideo) string {
+
+	if task.Status == "completed" && task.ExpiresAt > 0 && task.ExpiresAt <= time.Now().Unix() {
+		return "expired"
+	}
+
+	return task.Status
 }
 
 func pollContentVideoId(videoId, jobId string) string {
@@ -805,7 +803,7 @@ func xaiUsageFromTask(task *entity.TaskVideo) *smodel.XAIUsage {
 	}
 
 	usage := &smodel.XAIUsage{}
-	if err := json.Unmarshal(gjson.MustEncode(raw), usage); err != nil {
+	if err := json.Unmarshal(common.HideUpstreamCost(gjson.MustEncode(raw)), usage); err != nil {
 		return nil
 	}
 

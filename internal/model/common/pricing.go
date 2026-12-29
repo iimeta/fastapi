@@ -110,6 +110,32 @@ type VideoGenerationPricing struct {
 	Resolution string  `bson:"resolution,omitempty" json:"resolution,omitempty"` // 分辨率
 	OnceRatio  float64 `bson:"once_ratio"           json:"once_ratio,omitempty"` // 一次倍率
 	IsDefault  bool    `bson:"is_default,omitempty" json:"is_default,omitempty"` // 是否默认选项
+
+	// 以下为可选的细分条件, 为空表示不限; 多个档位同时满足时取条件最多的, 相同则取靠前的
+	VideoInput   string `bson:"video_input,omitempty"   json:"video_input,omitempty"`   // 是否含输入视频[no_video_input:不含视频, has_video_input:包含视频], 用于按分辨率定价时区分
+	DynamicRange string `bson:"dynamic_range,omitempty" json:"dynamic_range,omitempty"` // 动态范围[sdr, hdr]
+	Audio        string `bson:"audio,omitempty"         json:"audio,omitempty"`         // 有无声音[on:有声, off:无声]
+	ServedModel  string `bson:"served_model,omitempty"  json:"served_model,omitempty"`  // 上游实际服务型号
+
+	InputRatio     float64 `bson:"input_ratio,omitempty"      json:"input_ratio,omitempty"`      // 输入视频每秒的倍率, 0为输入视频不单独计费
+	IsExactSeconds bool    `bson:"is_exact_seconds,omitempty" json:"is_exact_seconds,omitempty"` // 按实际小数秒计费, 默认输出秒数向上取整
+}
+
+// VideoPricingQuery 匹配视频生成价格档位的条件, 零值表示未知
+type VideoPricingQuery struct {
+	Width        int    `bson:"width,omitempty"         json:"width,omitempty"`         // 宽度
+	Height       int    `bson:"height,omitempty"        json:"height,omitempty"`        // 高度
+	Resolution   string `bson:"resolution,omitempty"    json:"resolution,omitempty"`    // 分辨率
+	Mode         string `bson:"mode,omitempty"          json:"mode,omitempty"`          // 是否含输入视频[no_video_input:不含视频, has_video_input:包含视频]
+	DynamicRange string `bson:"dynamic_range,omitempty" json:"dynamic_range,omitempty"` // 动态范围
+	Audio        string `bson:"audio,omitempty"         json:"audio,omitempty"`         // 有无声音[on:有声, off:无声]
+	ServedModel  string `bson:"served_model,omitempty"  json:"served_model,omitempty"`  // 上游实际服务型号
+}
+
+// VideoPricingSnapshot 创建任务时的全部价格档位和匹配条件, 任务完成后按上游实际用量重新匹配
+type VideoPricingSnapshot struct {
+	Pricings []*VideoGenerationPricing `bson:"pricings,omitempty" json:"pricings,omitempty"` // 价格档位
+	Query    VideoPricingQuery         `bson:"query,omitempty"    json:"query,omitempty"`    // 创建时的匹配条件
 }
 
 type SearchPricing struct {
@@ -139,6 +165,8 @@ type BillingData struct {
 	Size                   string
 	Resolution             string
 	VideoMode              string
+	DynamicRange           string // 视频动态范围[sdr, hdr]
+	VideoAudio             string // 视频有无声音[on, off]
 	Usage                  *smodel.Usage
 	IsAborted              bool
 	IsVolcEngine           bool
@@ -235,6 +263,13 @@ type VideoGenerationSpend struct {
 	Pricing     *VideoGenerationPricing `bson:"pricing,omitempty"      json:"pricing,omitempty"`      // 定价
 	Seconds     int                     `bson:"seconds,omitempty"      json:"seconds,omitempty"`      // 秒数
 	SpendTokens int                     `bson:"spend_tokens,omitempty" json:"spend_tokens,omitempty"` // 花费Token数
+
+	InputSeconds  float64           `bson:"input_seconds,omitempty"  json:"input_seconds,omitempty"`  // 计费的输入视频秒数
+	OutputSeconds float64           `bson:"output_seconds,omitempty" json:"output_seconds,omitempty"` // 计费的输出视频秒数
+	Query         VideoPricingQuery `bson:"-" json:"-"`                                               // 匹配价格档位的条件
+	IsUnpriced    bool              `bson:"-" json:"-"`                                               // 没有匹配的价格档位, 也没有默认档位
+
+	IsEstimated bool `bson:"is_estimated,omitempty"   json:"is_estimated,omitempty"` // 上游没有返回用量, 按估算值计费
 }
 
 type SearchSpend struct {

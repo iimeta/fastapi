@@ -23,6 +23,10 @@ type (
 		VideoCreate(ctx context.Context, request *ghttp.Request, fallbackModelAgent *model.ModelAgent, fallbackModel *model.Model, retry ...int) (responseBytes []byte, err error)
 		// VideoRetrieve
 		VideoRetrieve(ctx context.Context, request *ghttp.Request, taskId string, fallbackModelAgent *model.ModelAgent, fallbackModel *model.Model, retry ...int) (responseBytes []byte, err error)
+		// VideoList 只返回当前密钥创建的任务, 不透传上游主账号范围的列表
+		VideoList(ctx context.Context, request *ghttp.Request) (responseBytes []byte, err error)
+		// VideoCancel 只能取消排队中的任务
+		VideoCancel(ctx context.Context, request *ghttp.Request, taskId string) (responseBytes []byte, err error)
 	}
 )
 

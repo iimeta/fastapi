@@ -38,3 +38,24 @@ type VideoRetrieveReq struct {
 type VideoRetrieveRes struct {
 	g.Meta `mime:"application/json" example:"json"`
 }
+
+// VideoList接口请求参数
+type VideoListReq struct {
+	g.Meta `path:"/tasks" tags:"bailian" method:"get" summary:"VideoList接口"`
+}
+
+// VideoList接口响应参数
+type VideoListRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}
+
+// VideoCancel接口请求参数
+type VideoCancelReq struct {
+	g.Meta `path:"/tasks/{task_id}/cancel" tags:"bailian" method:"post" summary:"VideoCancel接口"`
+	TaskId string `json:"task_id" in:"path"`
+}
+
+// VideoCancel接口响应参数
+type VideoCancelRes struct {
+	g.Meta `mime:"application/json" example:"json"`
+}

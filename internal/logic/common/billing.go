@@ -16,6 +16,7 @@ import (
 	"github.com/iimeta/fastapi/v2/internal/consts"
 	"github.com/iimeta/fastapi/v2/internal/model"
 	"github.com/iimeta/fastapi/v2/internal/model/common"
+	"github.com/iimeta/fastapi/v2/utility/logger"
 )
 
 // 计算花费
@@ -1206,26 +1207,22 @@ func videoGeneration(ctx context.Context, mak *MAK, billingData *common.BillingD
 		reqRes = normalizeVideoResolution(billingData.VolcVideoCreateReq.Resolution)
 	}
 
-	for _, videoGeneration := range mak.ReqModel.Pricing.VideoGeneration {
+	spend.VideoGeneration.Query = common.VideoPricingQuery{
+		Width:        width,
+		Height:       height,
+		Resolution:   reqRes,
+		Mode:         mode,
+		DynamicRange: billingData.DynamicRange,
+		Audio:        billingData.VideoAudio,
+	}
 
-		if videoGeneration.IsDefault {
-			spend.VideoGeneration.Pricing = videoGeneration
-		}
+	spend.VideoGeneration.Pricing, _ = MatchVideoPricing(mak.ReqModel.Pricing.VideoGeneration, spend.VideoGeneration.Query)
 
-		if isVideoResolutionPricing(videoGeneration) {
-			if reqRes != "" && normalizeVideoResolution(videoGeneration.Resolution) == reqRes {
-				spend.VideoGeneration.Pricing = videoGeneration
-				break
-			}
-			continue
-		}
-
-		if videoGeneration.Width == width && videoGeneration.Height == height {
-			if mode == "" || videoGeneration.Mode == "" || videoGeneration.Mode == "all" || videoGeneration.Mode == mode {
-				spend.VideoGeneration.Pricing = videoGeneration
-				break
-			}
-		}
+	// 没有匹配的档位也没有默认档位时不能中断流程, 记录错误便于补配置
+	if spend.VideoGeneration.Pricing == nil {
+		logger.Errorf(ctx, "videoGeneration model: %s no pricing matched, size: %s, resolution: %s, mode: %s", mak.ReqModel.Model, size, reqRes, mode)
+		spend.VideoGeneration.Pricing = new(common.VideoGenerationPricing)
+		spend.VideoGeneration.IsUnpriced = true
 	}
 
 	spend.VideoGeneration.Seconds = billingData.Seconds

@@ -75,6 +75,12 @@ const (
 )
 
 const (
+	VIDEO_FORMAT_OPENAI   = "openai"               // 视频任务请求数据为OpenAI格式, 提交时由适配器转换
+	VIDEO_FORMAT_OFFICIAL = "official"             // 视频任务请求数据为厂商官方格式, 提交时原样发送
+	VIDEO_TASK_NOT_FOUND  = "video_task_not_found" // 视频任务不存在
+)
+
+const (
 	ACTION_CREATE         = "create"
 	ACTION_UPDATE         = "update"
 	ACTION_DELETE         = "delete"
